@@ -60,6 +60,12 @@ type LinkStatus struct {
 	MTU       int    `json:"mtu,omitempty"`
 	VNI       int    `json:"vni,omitempty"`
 	Error     string `json:"error,omitempty"`
+	// PeerShaping is the shaping the peer declares for what it sends on this link, as it declares it,
+	// once the node end of this side carries it; absent when the peer declares none. An invalid
+	// declaration leaves the last valid one here, as on the node end, and says why in Error.
+	PeerShaping *Shaping `json:"peer_shaping,omitempty"`
+	// Shaping is an uplink's own, as it declares it, once its interface carries it.
+	Shaping *Shaping `json:"shaping,omitempty"`
 }
 
 type Skipped struct {

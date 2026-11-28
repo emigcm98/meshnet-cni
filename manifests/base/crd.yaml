@@ -184,6 +184,70 @@ spec:
                     error:
                       description: 'Why the link could not be wired or shaped'
                       type: string
+                    peer_shaping:
+                      description: 'The shaping the peer declares for what it sends, as it declares it, once the node end of this side carries it; an invalid declaration leaves the last valid one'
+                      type: object
+                      properties:
+                        qdisc:
+                          type: string
+                        delay:
+                          type: string
+                        jitter:
+                          type: string
+                        delay_correlation:
+                          type: string
+                        loss:
+                          type: string
+                        loss_correlation:
+                          type: string
+                        duplicate:
+                          type: string
+                        corrupt:
+                          type: string
+                        reorder:
+                          type: string
+                        reorder_correlation:
+                          type: string
+                        limit:
+                          type: integer
+                        rate:
+                          type: string
+                        burst:
+                          type: string
+                        latency:
+                          type: string
+                    shaping:
+                      description: 'An uplink: its own shaping, as it declares it, once its interface carries it'
+                      type: object
+                      properties:
+                        qdisc:
+                          type: string
+                        delay:
+                          type: string
+                        jitter:
+                          type: string
+                        delay_correlation:
+                          type: string
+                        loss:
+                          type: string
+                        loss_correlation:
+                          type: string
+                        duplicate:
+                          type: string
+                        corrupt:
+                          type: string
+                        reorder:
+                          type: string
+                        reorder_correlation:
+                          type: string
+                        limit:
+                          type: integer
+                        rate:
+                          type: string
+                        burst:
+                          type: string
+                        latency:
+                          type: string
                   type: object
                 type: array
             type: object

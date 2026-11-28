@@ -2,6 +2,7 @@ package meshnet
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -651,6 +652,10 @@ func TestReconcileShaping(t *testing.T) {
 	if got := rootQdiscType(t, hostA25); got != "netem" {
 		t.Errorf("what c sends from another node is not shaped on a's node end: %q", got)
 	}
+	// The status of the receiving end says what it carries, as the peer declared it.
+	m.wantPeerShaping(t, "a", 24, &v1beta1.Shaping{Delay: "20ms"})
+	m.wantPeerShaping(t, "a", 25, &v1beta1.Shaping{Loss: "5%"})
+	m.wantPeerShaping(t, "b", 24, nil)
 
 	// Loss from c, across nodes, goes through the segmenting hop of a's node end; a delay needs none.
 	vxA25 := wireutil.HostVxlanName("default", "a", 25)
@@ -678,21 +683,72 @@ func TestReconcileShaping(t *testing.T) {
 	if got := rootQdiscType(t, hostA24); got != "tbf" {
 		t.Errorf("b's new shaping did not reach a's node end: %q", got)
 	}
+	m.wantPeerShaping(t, "a", 24, &v1beta1.Shaping{Qdisc: "tbf", Rate: "1mbit"})
 	m.mustReconcile(t, topos(nil)...)
 	if got := rootQdiscType(t, hostA24); got != "" {
 		t.Errorf("a's node end keeps %q after b dropped its shaping", got)
 	}
+	m.wantPeerShaping(t, "a", 24, nil)
 
-	// An invalid shaping is in the pod's plumbing error, and the link is wired all the same.
+	// An invalid shaping is in the pod's plumbing error, and the link is wired all the same; the node
+	// end keeps the last valid one, and so does the status, which says why in the link's error.
+	m.mustReconcile(t, topos(map[string]interface{}{"delay": "20ms", "limit": int64(500)})...)
 	bad := topos(map[string]interface{}{"jitter": "5ms"})
 	m.topoCache.Put(bad[1])
-	err := m.ReconcilePodLinks(context.Background(), bad[0])
+	m.putAPI(t, bad[1])
+	err := m.ReconcilePodLinks(context.Background(), m.apiTopology(t, "a"))
 	if err == nil || !strings.Contains(err.Error(), "a jitter needs a delay") {
 		t.Errorf("an invalid shaping reconciled with %v, want its error", err)
 	}
 	if !carrier(nsA, "eth1") || !carrier(nsA, "eth2") {
 		t.Errorf("an invalid shaping kept the links of a from being wired")
 	}
+	m.wantPeerShaping(t, "a", 24, &v1beta1.Shaping{Delay: "20ms", Limit: 500})
+	if s := m.statusLinks(t, "a")[24]; !strings.Contains(s.Error, "shaping from b") {
+		t.Errorf("link 24 of a, with b's shaping invalid: error %q", s.Error)
+	}
+}
+
+// After a failure the status keeps what the node end still carries, and nothing when it is gone.
+func TestCarriedShaping(t *testing.T) {
+	declared := &wireutil.Shaping{Delay: "20ms", Limit: 500}
+	if got := carriedShaping("mn-none", declared, nil, nil); got == nil || *got != (v1beta1.Shaping{Delay: "20ms", Limit: 500}) {
+		t.Errorf("applied: %+v, want the declaration", got)
+	}
+	if got := carriedShaping("mn-none", nil, nil, &v1beta1.Shaping{Delay: "5ms"}); got != nil {
+		t.Errorf("dropped: %+v, want none", got)
+	}
+	if got := carriedShaping("mn-none", declared, errors.New("invalid"), &v1beta1.Shaping{Delay: "5ms"}); got != nil {
+		t.Errorf("a failure on a node end that is not there kept %+v", got)
+	}
+}
+
+// wantPeerShaping checks the peer_shaping of link uid in the status of name.
+func (m *Meshnet) wantPeerShaping(t *testing.T, name string, uid int, want *v1beta1.Shaping) {
+	t.Helper()
+	got := m.statusLinks(t, name)[uid].PeerShaping
+	if (got == nil) != (want == nil) || (got != nil && *got != *want) {
+		t.Errorf("peer_shaping of link %d in %s: %+v, want %+v", uid, name, got, want)
+	}
+}
+
+func (m *Meshnet) apiTopology(t *testing.T, name string) *unstructured.Unstructured {
+	t.Helper()
+	u, err := m.tClient.Topology("default").Unstructured(context.Background(), name, metav1.GetOptions{})
+	if err != nil {
+		t.Fatalf("reading %s: %v", name, err)
+	}
+	return u
+}
+
+// statusLinks is status.links of name in the API, by uid.
+func (m *Meshnet) statusLinks(t *testing.T, name string) map[int]v1beta1.LinkStatus {
+	t.Helper()
+	out := map[int]v1beta1.LinkStatus{}
+	for _, s := range linksOf(m.apiTopology(t, name)) {
+		out[s.UID] = s
+	}
+	return out
 }
 
 // Each link's status says how it is wired and how it stands, a link that fails is reported without
@@ -716,7 +772,7 @@ func TestReconcileLinkStatus(t *testing.T) {
 	a := topologyWithLinks("a", "10.0.0.1", nsA.Path(),
 		l(31, "b", "eth1", "eth1", "10.31.0.1/30"),
 		l(32, "c", "eth2", "eth1", "10.32.0.1/30"),
-		l(33, "localhost", "eth9", "uplinktest3", ""),
+		withShaping(l(33, "localhost", "eth9", "uplinktest3", ""), map[string]interface{}{"delay": "10ms"}),
 		l(34, "b", "eth3", "eth3", "not an address"))
 	b := topologyWithLinks("b", "10.0.0.1", nsB.Path(), linkB, l(34, "a", "eth3", "eth3", ""))
 	c := topologyWithLinks("c", "10.0.0.2", "/var/run/netns/elsewhere", l(32, "a", "eth1", "eth2", "10.32.0.3/30"))
@@ -750,8 +806,8 @@ func TestReconcileLinkStatus(t *testing.T) {
 	if s := st[32]; s.State != v1beta1.LinkUp || s.Transport != "vxlan" || s.VNI != 32+vxlanBase {
 		t.Errorf("link 32, to c across nodes: %+v", s)
 	}
-	if s := st[33]; s.State != v1beta1.LinkUp || s.Transport != "macvlan" {
-		t.Errorf("link 33, the uplink: %+v", s)
+	if s := st[33]; s.State != v1beta1.LinkUp || s.Transport != "macvlan" || s.Shaping == nil || *s.Shaping != (v1beta1.Shaping{Delay: "10ms"}) || s.PeerShaping != nil {
+		t.Errorf("link 33, the uplink with its own shaping: %+v", s)
 	}
 	if s := st[34]; s.State != v1beta1.LinkFailed || !strings.Contains(s.Error, "invalid CIDR") {
 		t.Errorf("link 34, with a bad address: %+v", s)
@@ -941,4 +997,9 @@ func TestReconcileRemadeKeepsMAC(t *testing.T) {
 	if got := macOf(nsC); got == wireutil.DerivedMAC(cluster, "default", "c", "eth1") || got == "" {
 		t.Errorf("c eth1 has %s without a cluster identity, want one of the kernel's", got)
 	}
+}
+
+func withShaping(l, shaping map[string]interface{}) map[string]interface{} {
+	l["shaping"] = shaping
+	return l
 }

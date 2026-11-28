@@ -252,6 +252,10 @@ func (m *Meshnet) reconcilePodLinksInternal(ctx context.Context, topo *unstructu
 	var errs []error
 	joins := make([]joinResult, len(links))
 	res.links = make([]v1beta1.LinkStatus, len(links))
+	prevLinks := make(map[int]v1beta1.LinkStatus)
+	for _, l := range linksOf(topo) {
+		prevLinks[l.UID] = l
+	}
 	peerCache := make(map[string]*unstructured.Unstructured)
 	for i, link := range links {
 		st := &res.links[i]
@@ -268,6 +272,7 @@ func (m *Meshnet) reconcilePodLinksInternal(ctx context.Context, topo *unstructu
 				fail("failed to wire the uplink", err)
 				continue
 			}
+			st.Shaping = apiShaping(link.Shaping)
 			joins[i] = joinResult{transport: "macvlan"}
 			continue
 		}
@@ -305,6 +310,7 @@ func (m *Meshnet) reconcilePodLinksInternal(ctx context.Context, topo *unstructu
 		}
 		joins[i] = j
 		shapeErr := wireutil.ShapeHostEnd(end.Host, shaping)
+		st.PeerShaping = carriedShaping(end.Host, shaping, shapeErr, prevLinks[int(link.LinkUID)].PeerShaping)
 		if shapeErr == nil && segErr != nil {
 			shapeErr = fmt.Errorf("loss, duplication, reordering and corruption act on whole frames: %w", segErr)
 		}
@@ -324,6 +330,40 @@ func peerLinkShaping(peerTopo *unstructured.Unstructured, uid int64) *wireutil.S
 		return l.Shaping
 	}
 	return nil
+}
+
+// carriedShaping is what the status says the node end hostEnd carries of its peer's shaping: the
+// declaration, once applied; after a failure, the one the status held when the node end still
+// carries it, which is the last valid one, and none when it does not, as on a node end made again.
+func carriedShaping(hostEnd string, declared *wireutil.Shaping, applyErr error, prev *v1beta1.Shaping) *v1beta1.Shaping {
+	if applyErr == nil {
+		return apiShaping(declared)
+	}
+	if prev != nil && wireutil.HostEndShapedWith(hostEnd, wireShaping(prev)) {
+		return prev.DeepCopy()
+	}
+	return nil
+}
+
+// apiShaping is s in the Topology's terms, field for field as the link declares it.
+func apiShaping(s *wireutil.Shaping) *v1beta1.Shaping {
+	if s == nil {
+		return nil
+	}
+	return &v1beta1.Shaping{Qdisc: s.Qdisc, Delay: s.Delay, Jitter: s.Jitter, DelayCorrelation: s.DelayCorrelation,
+		Loss: s.Loss, LossCorrelation: s.LossCorrelation, Duplicate: s.Duplicate, Corrupt: s.Corrupt,
+		Reorder: s.Reorder, ReorderCorrelation: s.ReorderCorrelation, Limit: s.Limit,
+		Rate: s.Rate, Burst: s.Burst, Latency: s.Latency}
+}
+
+func wireShaping(s *v1beta1.Shaping) *wireutil.Shaping {
+	if s == nil {
+		return nil
+	}
+	return &wireutil.Shaping{Qdisc: s.Qdisc, Delay: s.Delay, Jitter: s.Jitter, DelayCorrelation: s.DelayCorrelation,
+		Loss: s.Loss, LossCorrelation: s.LossCorrelation, Duplicate: s.Duplicate, Corrupt: s.Corrupt,
+		Reorder: s.Reorder, ReorderCorrelation: s.ReorderCorrelation, Limit: s.Limit,
+		Rate: s.Rate, Burst: s.Burst, Latency: s.Latency}
 }
 
 // peerLinkUnplugged says whether the peer's Topology unplugs link uid.

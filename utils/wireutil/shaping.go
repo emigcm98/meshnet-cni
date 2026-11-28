@@ -303,6 +303,15 @@ func ShapeHostEnd(name string, s *Shaping) error {
 	return netlink.LinkSetAlias(l, want)
 }
 
+// HostEndShapedWith says whether the node end name carries s, as ShapeHostEnd left it.
+func HostEndShapedWith(name string, s *Shaping) bool {
+	l, err := netlink.LinkByName(name)
+	if err != nil {
+		return false
+	}
+	return l.Attrs().Alias == shapingAliasPrefix+digest(s.String()) && (s == nil || rootQdiscIs(l, qdiscKind(s)))
+}
+
 func qdiscKind(s *Shaping) string {
 	if s.Qdisc == "" {
 		return "netem"
