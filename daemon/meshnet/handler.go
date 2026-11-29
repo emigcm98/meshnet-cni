@@ -6,6 +6,9 @@ import (
 	"os"
 
 	log "github.com/sirupsen/logrus"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/client-go/util/retry"
@@ -57,8 +60,14 @@ func (m *Meshnet) Get(ctx context.Context, pod *mpb.PodQuery) (*mpb.Pod, error) 
 	mnetdLogger.Infof("Retrieving %s's metadata from K8s...", pod.Name)
 
 	result, err := m.getPod(ctx, pod.Name, pod.KubeNs)
+	if apierrors.IsNotFound(err) {
+		// A pod with no Topology, or whose Topology went first, as when a namespace is deleted: nothing
+		// to wire. NotFound tells the plugin so, and the call's log line stays at info.
+		mnetdLogger.Debugf("Pod %s/%s has no Topology", pod.KubeNs, pod.Name)
+		return nil, status.Errorf(codes.NotFound, "pod %s/%s has no topology", pod.KubeNs, pod.Name)
+	}
 	if err != nil {
-		mnetdLogger.Errorf("Failed to read pod %s from K8s", pod.Name)
+		mnetdLogger.Errorf("Failed to read pod %s/%s from K8s: %v", pod.KubeNs, pod.Name, err)
 		return nil, err
 	}
 

@@ -6,6 +6,9 @@ import (
 	"context"
 	"testing"
 
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+
 	fakeTopology "github.com/emigcm98/meshnet-cni/api/clientset/v1beta1/fake"
 	topologyv1 "github.com/emigcm98/meshnet-cni/api/types/v1beta1"
 	mpb "github.com/emigcm98/meshnet-cni/daemon/proto/meshnet/v1beta1"
@@ -96,5 +99,19 @@ func TestGet_WithLinks(t *testing.T) {
 	}
 	if pod.Links[0].PeerPod != "dut2" || pod.Links[0].LocalIntf != "eth1" {
 		t.Fatalf("unexpected link metadata: %+v", pod.Links[0])
+	}
+}
+
+// A pod without a Topology, as one whose Topology went with its namespace before the pod's DEL, is
+// NotFound: nothing to wire, and logged at info by the gRPC interceptor rather than as an error.
+func TestGet_NoTopology(t *testing.T) {
+	client, err := fakeTopology.NewSimpleClientset()
+	if err != nil {
+		t.Fatalf("failed to create fake topology clientset: %v", err)
+	}
+	m := &Meshnet{tClient: client, topoCache: NewTopologyCache()}
+	_, err = m.Get(context.Background(), &mpb.PodQuery{Name: "gone", KubeNs: "lab"})
+	if st, ok := status.FromError(err); !ok || st.Code() != codes.NotFound {
+		t.Fatalf("Get of a pod with no Topology: %v, want NotFound", err)
 	}
 }

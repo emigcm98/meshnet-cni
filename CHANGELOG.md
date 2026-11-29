@@ -6,6 +6,7 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Added
 
+- `status.links[].peer_shaping`, the shaping the peer declares for what it sends, as it declares it, once the node end of this side carries it, and `status.links[].shaping`, an uplink's own once its interface carries it, so a shaping can be waited for as an MTU is; the CRD is applied again with the image, or the two are pruned.
 - `meshnetd` wires the links: a controller watches the Topology resources and reconciles every local pod when it or a peer changes and once a minute, so a link removed by hand or left behind by a moved pod comes back by itself. The reconcile's last error is in `status.plumbing_error`.
 - `mtu` per link, optional: both ends get the larger of the two requests, `LINK_MTU` on the daemon when neither asks, and otherwise what a vxlan over the node's interface carries, 1450 on a 1500 network, on one node as across nodes.
 - A link declares more of its end, all optional: `addresses` of either family beyond `local_ip`, `mac`, `txqueuelen` and `offloads` (absent keeps the kernel's transmit offloads, `false` switches them off, `true` on). A declaration is applied when the interface is made and, property by property, whenever it changes, on running pods too; what the workload changes by hand in between stays, and meshnet only ever removes the addresses it put there.
@@ -18,6 +19,7 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Changed
 
+- The daemon answers the plugin's lookup of a pod without a Topology, as one whose Topology went with its namespace before the pod's DEL, as NotFound, logged at info instead of as two errors per pod.
 - A link end that declares no `mac` is born with one derived from the cluster (the UID of the `kube-system` namespace, which the daemon's ClusterRole now reads), its namespace, its pod and its interface, where it had a random one, so a pod made again on any node keeps its MACs and a neighbour that reaches it through a bridge no longer waits 20 to 35 s for its neighbour table to forget the old one. Ends that are there keep the MAC they have until they are made again, and an uplink gets its MAC before it comes up.
 - A pass over a pod that fails is tried again after 250 ms and at twice the wait each time, up to 16 s, where it waited for the next change or the minute's pass.
 - Links are made with netlink instead of koko; the link description and the offloads that `offloads: false` switches off come from KNE's meshnet (`wireutil/veth.go`).

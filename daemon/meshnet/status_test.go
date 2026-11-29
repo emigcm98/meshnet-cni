@@ -2,6 +2,7 @@ package meshnet
 
 import (
 	"context"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -159,5 +160,24 @@ func TestUpdateReconcileStatusLinks(t *testing.T) {
 	}
 	if got := read(); len(got) != 1 || got[0].State != v1beta1.LinkOff {
 		t.Errorf("a pass that does not own the pod changed its links: %+v", got)
+	}
+}
+
+// What a pass writes reads back the same, shapings and their limit included, so an unchanged pass
+// finds nothing to write.
+func TestLinksRoundTrip(t *testing.T) {
+	links := []v1beta1.LinkStatus{
+		{UID: 1, LocalIntf: "eth1", PeerPod: "p2", State: v1beta1.LinkUp, Transport: "veth", IfIndex: 5, MTU: 1450,
+			PeerShaping: &v1beta1.Shaping{Delay: "20ms", Limit: 500}},
+		{UID: 2, LocalIntf: "eth2", PeerPod: "localhost", State: v1beta1.LinkUp, Transport: "macvlan",
+			Shaping: &v1beta1.Shaping{Qdisc: "tbf", Rate: "1mbit"}},
+		{UID: 3, LocalIntf: "eth3", PeerPod: "p3", State: v1beta1.LinkOff},
+	}
+	u := createFakePodTopology("p1", "default", "10.0.0.1", "/proc/1/ns/net", []string{"p2"})
+	if err := setLinks(u, links); err != nil {
+		t.Fatalf("setLinks: %v", err)
+	}
+	if got := linksOf(u); !reflect.DeepEqual(got, links) {
+		t.Errorf("read back %+v, want %+v", got, links)
 	}
 }
