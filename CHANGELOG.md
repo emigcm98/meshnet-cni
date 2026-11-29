@@ -19,7 +19,7 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Changed
 
-- The daemon answers the plugin's lookup of a pod without a Topology, as one whose Topology went with its namespace before the pod's DEL, as NotFound, logged at info instead of as two errors per pod.
+- The daemon answers the plugin's lookup of a pod without a Topology, as one whose Topology went with its namespace before the pod's DEL, as NotFound, logged at info instead of as two errors per pod; a DEL whose Topology goes between that lookup and marking the pod dead succeeds, where it failed and the kubelet ran it again.
 - A link end that declares no `mac` is born with one derived from the cluster (the UID of the `kube-system` namespace, which the daemon's ClusterRole now reads), its namespace, its pod and its interface, where it had a random one, so a pod made again on any node keeps its MACs and a neighbour that reaches it through a bridge no longer waits 20 to 35 s for its neighbour table to forget the old one. Ends that are there keep the MAC they have until they are made again, and an uplink gets its MAC before it comes up.
 - A pass over a pod that fails is tried again after 250 ms and at twice the wait each time, up to 16 s, where it waited for the next change or the minute's pass.
 - Links are made with netlink instead of koko; the link description and the offloads that `offloads: false` switches off come from KNE's meshnet (`wireutil/veth.go`).

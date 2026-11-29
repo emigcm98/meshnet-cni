@@ -115,3 +115,22 @@ func TestGet_NoTopology(t *testing.T) {
 		t.Fatalf("Get of a pod with no Topology: %v, want NotFound", err)
 	}
 }
+
+// A pod whose Topology went before its DEL marked it dead has nothing left to mark: the DEL succeeds.
+// One whose Topology went before its ADD marked it alive is NotFound, a pod with nothing to wire.
+func TestSetAlive_NoTopology(t *testing.T) {
+	InitLogger()
+	client, err := fakeTopology.NewSimpleClientset()
+	if err != nil {
+		t.Fatalf("failed to create fake topology clientset: %v", err)
+	}
+	m := &Meshnet{tClient: client, topoCache: NewTopologyCache()}
+	resp, err := m.SetAlive(context.Background(), &mpb.Pod{Name: "gone", KubeNs: "lab"})
+	if err != nil || !resp.Response {
+		t.Errorf("marking dead a pod with no Topology: %v, %v; want success", resp, err)
+	}
+	_, err = m.SetAlive(context.Background(), &mpb.Pod{Name: "gone", KubeNs: "lab", SrcIp: "10.0.0.1", NetNs: "/var/run/netns/x"})
+	if st, ok := status.FromError(err); !ok || st.Code() != codes.NotFound {
+		t.Errorf("marking alive a pod with no Topology: %v, want NotFound", err)
+	}
+}

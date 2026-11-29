@@ -123,7 +123,6 @@ func (m *Meshnet) SetAlive(ctx context.Context, pod *mpb.Pod) (*mpb.BoolResponse
 	retryErr := retry.RetryOnConflict(retry.DefaultRetry, func() error {
 		result, err := m.getPodFresh(ctx, pod.Name, pod.KubeNs)
 		if err != nil {
-			mnetdLogger.Errorf("Failed to read pod %s from K8s", pod.Name)
 			return err
 		}
 
@@ -146,6 +145,16 @@ func (m *Meshnet) SetAlive(ctx context.Context, pod *mpb.Pod) (*mpb.BoolResponse
 		return m.updateStatus(ctx, result, pod.KubeNs)
 	})
 
+	if apierrors.IsNotFound(retryErr) {
+		// The Topology went first, as when a namespace is deleted with its pods: a pod that goes has
+		// nothing left to mark, so its DEL succeeds, and one that comes has nothing to wire.
+		mnetdLogger.Debugf("Pod %s/%s has no Topology to mark", pod.KubeNs, pod.Name)
+		m.forgetLinks(pod.KubeNs + "/" + pod.Name)
+		if pod.NetNs == "" {
+			return &mpb.BoolResponse{Response: true}, nil
+		}
+		return &mpb.BoolResponse{Response: false}, status.Errorf(codes.NotFound, "pod %s/%s has no topology", pod.KubeNs, pod.Name)
+	}
 	if retryErr != nil {
 		log.WithFields(log.Fields{
 			"daemon":   "meshnetd",
