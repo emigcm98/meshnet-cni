@@ -184,6 +184,9 @@ spec:
                     error:
                       description: 'Why the link could not be wired or shaped'
                       type: string
+                    remakes:
+                      description: 'How many times the daemon made this end again while the pod ran, as when the interface was deleted inside the pod; absent for the end the pod started with, and again with each sandbox'
+                      type: integer
                     peer_shaping:
                       description: 'The shaping the peer declares for what it sends, as it declares it, once the node end of this side carries it; an invalid declaration leaves the last valid one'
                       type: object

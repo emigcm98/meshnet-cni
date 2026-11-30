@@ -10,4 +10,5 @@ resources:
 - serviceaccount.yaml
 - crd.yaml
 - rbac.yaml
+- configmap.yaml
 - daemonset.yaml

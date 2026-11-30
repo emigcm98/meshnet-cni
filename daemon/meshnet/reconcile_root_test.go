@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -325,6 +326,173 @@ func TestReconcileCarrierFollowsPeer(t *testing.T) {
 	removeNS(t, nsB, wireutil.HostEndName("default", "b", 12))
 	if !eventually(func() bool { return !carrier(nsA, "eth1") }) {
 		t.Fatalf("a eth1 keeps its carrier after b's netns went")
+	}
+}
+
+// An interface deleted in a running pod queues the pod at once, on a link to another node as on one
+// to a neighbour, whose node end the carrier watcher follows anyway; its pass makes it again.
+func TestWatchQueuesDeletedEnds(t *testing.T) {
+	if os.Getuid() != 0 {
+		t.Skip("Test requires root privileges. Run test with sudo")
+	}
+	InitLogger()
+	dummy(t, "vteptest1")
+	nsA, nsB := newNS(t), newNS(t)
+	defer nsA.Close()
+	defer nsB.Close()
+	a := topologyWithLinks("a", "10.0.0.1", nsA.Path(),
+		map[string]interface{}{"uid": int64(14), "peer_pod": "c", "local_intf": "eth4", "peer_intf": "eth1"},
+		map[string]interface{}{"uid": int64(15), "peer_pod": "b", "local_intf": "eth5", "peer_intf": "eth1"})
+	b := topologyWithLinks("b", "10.0.0.1", nsB.Path(),
+		map[string]interface{}{"uid": int64(15), "peer_pod": "a", "local_intf": "eth1", "peer_intf": "eth5"})
+	c := topologyWithLinks("c", "10.0.0.2", "/var/run/netns/elsewhere",
+		map[string]interface{}{"uid": int64(14), "peer_pod": "a", "local_intf": "eth1", "peer_intf": "eth4"})
+	m := newTestMeshnet(t, a, b, c)
+	m.nodeIntf = "vteptest1"
+	m.mustReconcile(t, a, b)
+	m.reconcileQueue = NewReconcileQueue(0)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go m.watchHostEnds(ctx)
+	time.Sleep(200 * time.Millisecond)
+
+	for _, intf := range []string{"eth4", "eth5"} {
+		before := linkIndex(t, nsA, intf)
+		if err := nsA.Do(func(_ ns.NetNS) error {
+			l, err := netlink.LinkByName(intf)
+			if err != nil {
+				return err
+			}
+			return netlink.LinkDel(l)
+		}); err != nil {
+			t.Fatalf("deleting a %s: %v", intf, err)
+		}
+		select {
+		case <-m.reconcileQueue.notifyChan:
+		case <-time.After(5 * time.Second):
+			t.Fatalf("deleting a %s queued nothing", intf)
+		}
+		_, keys := m.reconcileQueue.Drain()
+		if !slices.Contains(keys, "default/a") {
+			t.Fatalf("deleting a %s queued %v, not default/a", intf, keys)
+		}
+		m.mustReconcile(t, a)
+		if after := linkIndex(t, nsA, intf); after == before {
+			t.Fatalf("a %s is not a new interface after its pass (ifindex %d)", intf, after)
+		}
+	}
+}
+
+// Each time an end is made again in a running pod its row counts it, the end the pod started with has
+// no count, a pass that makes nothing leaves the count, and a link given another interface under its
+// uid starts a row of its own.
+func TestReconcileRemakes(t *testing.T) {
+	if os.Getuid() != 0 {
+		t.Skip("Test requires root privileges. Run test with sudo")
+	}
+	InitLogger()
+	dummy(t, "uplinktest2")
+	nsA, nsB := newNS(t), newNS(t)
+	defer nsA.Close()
+	defer nsB.Close()
+	linkAB := map[string]interface{}{"uid": int64(17), "peer_pod": "b", "local_intf": "eth1", "peer_intf": "eth1"}
+	uplink := map[string]interface{}{"uid": int64(18), "peer_pod": "localhost", "local_intf": "eth8", "peer_intf": "uplinktest2"}
+	a := topologyWithLinks("a", "10.0.0.1", nsA.Path(), linkAB, uplink)
+	b := topologyWithLinks("b", "10.0.0.1", nsB.Path(),
+		map[string]interface{}{"uid": int64(17), "peer_pod": "a", "local_intf": "eth1", "peer_intf": "eth1"})
+	m := newTestMeshnet(t, a, b)
+	m.mustReconcile(t, a, b)
+	del := func(intf string) {
+		t.Helper()
+		if err := nsA.Do(func(_ ns.NetNS) error {
+			l, err := netlink.LinkByName(intf)
+			if err != nil {
+				return err
+			}
+			return netlink.LinkDel(l)
+		}); err != nil {
+			t.Fatalf("deleting a %s: %v", intf, err)
+		}
+	}
+	want := func(when string, link, intf string, uid, n int) {
+		t.Helper()
+		s := m.statusLinks(t, "a")[uid]
+		if s.LocalIntf != intf || s.Remakes != n || s.IfIndex != linkIndex(t, nsA, intf) {
+			t.Fatalf("%s: a's %s row %+v, want %s with %d remakes and the pod's ifindex %d", when, link, s, intf, n, linkIndex(t, nsA, intf))
+		}
+	}
+	want("born", "veth", "eth1", 17, 0)
+	want("born", "uplink", "eth8", 18, 0)
+	del("eth1")
+	del("eth8")
+	m.mustReconcile(t, a)
+	want("made again", "veth", "eth1", 17, 1)
+	want("made again", "uplink", "eth8", 18, 1)
+	m.mustReconcile(t, a)
+	want("a pass that made nothing", "veth", "eth1", 17, 1)
+	del("eth1")
+	m.mustReconcile(t, a)
+	want("made again once more", "veth", "eth1", 17, 2)
+	linkAB["local_intf"] = "eth2"
+	m.mustReconcile(t, topologyWithLinks("a", "10.0.0.1", nsA.Path(), linkAB, uplink))
+	want("another interface under the uid", "veth", "eth2", 17, 0)
+}
+
+// An uplink deleted in its pod, which has no node end, queues the pod within a poll of the uplink
+// watcher, and one the last pass did not wire is not looked for.
+func TestWatchQueuesDeletedUplink(t *testing.T) {
+	if os.Getuid() != 0 {
+		t.Skip("Test requires root privileges. Run test with sudo")
+	}
+	InitLogger()
+	dummy(t, "uplinktest1")
+	nsA := newNS(t)
+	defer nsA.Close()
+	a := topologyWithLinks("a", "10.0.0.1", nsA.Path(),
+		map[string]interface{}{"uid": int64(16), "peer_pod": "localhost", "local_intf": "eth6", "peer_intf": "uplinktest1"})
+	m := newTestMeshnet(t, a)
+	m.mustReconcile(t, a)
+	m.reconcileQueue = NewReconcileQueue(0)
+	defer func(p time.Duration) { uplinkPoll = p }(uplinkPoll)
+	uplinkPoll = 100 * time.Millisecond
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go m.watchUplinks(ctx)
+
+	before := linkIndex(t, nsA, "eth6")
+	if err := nsA.Do(func(_ ns.NetNS) error {
+		l, err := netlink.LinkByName("eth6")
+		if err != nil {
+			return err
+		}
+		return netlink.LinkDel(l)
+	}); err != nil {
+		t.Fatalf("deleting a eth6: %v", err)
+	}
+	select {
+	case <-m.reconcileQueue.notifyChan:
+	case <-time.After(3 * time.Second):
+		t.Fatalf("deleting the uplink a eth6 queued nothing")
+	}
+	if _, keys := m.reconcileQueue.Drain(); !slices.Contains(keys, "default/a") {
+		t.Fatalf("deleting the uplink a eth6 queued %v, not default/a", keys)
+	}
+	m.mustReconcile(t, a)
+	if after := linkIndex(t, nsA, "eth6"); after == 0 || after == before {
+		t.Fatalf("a eth6 is not a new uplink after its pass (ifindex %d, was %d)", after, before)
+	}
+
+	// An uplink whose parent is gone fails its pass and is left to the pass's retries, not polled.
+	m.setUplinks("default/a", "", nil)
+	bad := topologyWithLinks("a", "10.0.0.1", nsA.Path(),
+		map[string]interface{}{"uid": int64(16), "peer_pod": "localhost", "local_intf": "eth7", "peer_intf": "nosuchparent"})
+	m.putAPI(t, bad)
+	_ = m.ReconcilePodLinks(context.Background(), bad)
+	m.joinsMu.Lock()
+	u := m.uplinks["default/a"]
+	m.joinsMu.Unlock()
+	if slices.Contains(u.intfs, "eth7") {
+		t.Fatalf("an uplink that failed is polled: %+v", u)
 	}
 }
 

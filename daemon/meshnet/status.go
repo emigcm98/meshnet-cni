@@ -121,10 +121,11 @@ func (m *Meshnet) updateReconcileStatus(ctx context.Context, topo *unstructured.
 		events = nil
 		if res.owned {
 			prev := linksOf(latest)
-			if !reflect.DeepEqual(prev, res.links) && !(len(prev) == 0 && len(res.links) == 0) {
+			links := countRemakes(prev, res.links, res.made)
+			if !reflect.DeepEqual(prev, links) && !(len(prev) == 0 && len(links) == 0) {
 				changed = true
-				events = linkEvents(prev, res.links)
-				if err := setLinks(latest, res.links); err != nil {
+				events = linkEvents(prev, links)
+				if err := setLinks(latest, links); err != nil {
 					return err
 				}
 			}
@@ -154,6 +155,31 @@ func (m *Meshnet) updateReconcileStatus(ctx context.Context, topo *unstructured.
 		}
 	}
 	return nil
+}
+
+// countRemakes returns cur with each row's count of remakes: the previous row's, read from the API as
+// the pass writes, plus one when the pass made the end of a row that was already there with the same
+// uid and interface, or when the row's interface has another index than before, which catches a
+// making whose write was lost. A row new to the sandbox (another uid, another interface, a link put
+// back) has none. Counting a making too many is harmless; missing one is not.
+func countRemakes(prev, cur []v1beta1.LinkStatus, made []bool) []v1beta1.LinkStatus {
+	before := make(map[int]v1beta1.LinkStatus, len(prev))
+	for _, l := range prev {
+		before[l.UID] = l
+	}
+	out := make([]v1beta1.LinkStatus, len(cur))
+	for i, l := range cur {
+		l.Remakes = 0
+		if p, ok := before[l.UID]; ok && p.LocalIntf == l.LocalIntf {
+			l.Remakes = p.Remakes
+			moved := p.IfIndex != 0 && l.IfIndex != 0 && p.IfIndex != l.IfIndex
+			if (i < len(made) && made[i]) || moved {
+				l.Remakes++
+			}
+		}
+		out[i] = l
+	}
+	return out
 }
 
 // linkEvent is one change of a link, as an event on its pod's Topology.

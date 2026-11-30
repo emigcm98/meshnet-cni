@@ -183,6 +183,7 @@ func (m *Meshnet) ReconcilePodLinks(ctx context.Context, topo *unstructured.Unst
 		return nil
 	}
 	res, err := m.reconcilePodLinksInternal(ctx, topo)
+	m.setUplinks(topo.GetNamespace()+"/"+topo.GetName(), res.netNS, res.uplinks)
 	errMsg := ""
 	if err != nil {
 		errMsg = err.Error()
@@ -198,6 +199,11 @@ func (m *Meshnet) ReconcilePodLinks(ctx context.Context, topo *unstructured.Unst
 type podReconcile struct {
 	owned bool
 	links []v1beta1.LinkStatus
+	// netNS is the pod's, and uplinks the uplinks the pass wired in it, for the uplink watcher.
+	netNS   string
+	uplinks []string
+	// made says, for each of links, whether the pass made its end, for the count of remakes.
+	made []bool
 }
 
 // reconcilePodLinksInternal performs the actual network interface plumbing work. A link that fails
@@ -224,7 +230,7 @@ func (m *Meshnet) reconcilePodLinksInternal(ctx context.Context, topo *unstructu
 	if m.nodeIP != "" && srcIP != m.nodeIP {
 		return podReconcile{}, nil
 	}
-	res := podReconcile{owned: true}
+	res := podReconcile{owned: true, netNS: netNS}
 
 	links, err := parsePodLinks(topo)
 	if err != nil {
@@ -252,6 +258,7 @@ func (m *Meshnet) reconcilePodLinksInternal(ctx context.Context, topo *unstructu
 	var errs []error
 	joins := make([]joinResult, len(links))
 	res.links = make([]v1beta1.LinkStatus, len(links))
+	res.made = make([]bool, len(links))
 	prevLinks := make(map[int]v1beta1.LinkStatus)
 	for _, l := range linksOf(topo) {
 		prevLinks[l.UID] = l
@@ -268,10 +275,13 @@ func (m *Meshnet) reconcilePodLinksInternal(ctx context.Context, topo *unstructu
 		// The external uplink: a macvlan on a node interface, with no peer pod to wait for and no
 		// node end, so it has no cable to unplug and carries its own shaping.
 		if link.PeerPodName == localhost {
-			if _, err := wireutil.EnsureUplink(netNS, link.LocalIntf, link.PeerIntf, link.LinkUID, link.PeerPodName, wireutil.NewUplinkDeclared(link)); err != nil {
+			made, err := wireutil.EnsureUplink(netNS, link.LocalIntf, link.PeerIntf, link.LinkUID, link.PeerPodName, wireutil.NewUplinkDeclared(link))
+			if err != nil {
 				fail("failed to wire the uplink", err)
 				continue
 			}
+			res.made[i] = made
+			res.uplinks = append(res.uplinks, link.LocalIntf)
 			st.Shaping = apiShaping(link.Shaping)
 			joins[i] = joinResult{transport: "macvlan"}
 			continue
@@ -290,10 +300,14 @@ func (m *Meshnet) reconcilePodLinksInternal(ctx context.Context, topo *unstructu
 		}
 		// The pod gets its interface whether its peer is up or not; it has no carrier until it is.
 		end := wireutil.NewPodEnd(netNS, link, mtu)
-		if _, err := wireutil.EnsurePodEnd(end); err != nil {
+		// An end made and taken away again by a failure is not counted: only the one the pod gets.
+		made, err := wireutil.EnsurePodEnd(end)
+		if err != nil {
 			fail("failed to plumb", err)
 			continue
 		}
+		res.made[i] = made
+		m.rememberHostEnd(end.Host, topo.GetNamespace()+"/"+topo.GetName())
 		// The traffic towards this pod is shaped on its node end, as the peer declares what it sends. A
 		// shaping that drops, duplicates, reorders or corrupts packets gets the segmenting hop in front
 		// of the node end, set before the join, which goes through it when it is there; an invalid
@@ -466,6 +480,88 @@ func (m *Meshnet) lookupJoin(hostEnd string) (hostJoin, bool) {
 	return j, ok
 }
 
+// rememberHostEnd records the pod of a node end a pass wired, whatever its transport.
+func (m *Meshnet) rememberHostEnd(hostEnd, podKey string) {
+	m.joinsMu.Lock()
+	defer m.joinsMu.Unlock()
+	if m.hostEnds == nil {
+		m.hostEnds = make(map[string]string)
+	}
+	m.hostEnds[hostEnd] = podKey
+}
+
+// takeHostEnd returns the pod of a node end that went and forgets it; the pass that makes it again
+// records it anew.
+func (m *Meshnet) takeHostEnd(hostEnd string) (string, bool) {
+	m.joinsMu.Lock()
+	defer m.joinsMu.Unlock()
+	key, ok := m.hostEnds[hostEnd]
+	delete(m.hostEnds, hostEnd)
+	return key, ok
+}
+
+func (m *Meshnet) forgetHostEnd(hostEnd string) {
+	m.joinsMu.Lock()
+	defer m.joinsMu.Unlock()
+	delete(m.hostEnds, hostEnd)
+}
+
+// podUplinks are the uplinks a pass wired in a pod's netns.
+type podUplinks struct {
+	netNS string
+	intfs []string
+}
+
+// setUplinks records the uplinks the last pass over a pod wired; none forgets the pod.
+func (m *Meshnet) setUplinks(podKey, netNS string, intfs []string) {
+	m.joinsMu.Lock()
+	defer m.joinsMu.Unlock()
+	if len(intfs) == 0 {
+		delete(m.uplinks, podKey)
+		return
+	}
+	if m.uplinks == nil {
+		m.uplinks = make(map[string]podUplinks)
+	}
+	m.uplinks[podKey] = podUplinks{netNS: netNS, intfs: intfs}
+}
+
+// uplinkPoll is how often the uplink watcher looks for each uplink in its pod.
+var uplinkPoll = time.Second
+
+// watchUplinks brings back an uplink deleted in its pod, which no node end tells of, within a poll:
+// it looks for each in its pod's netns and queues the pod of one that is missing. It enters each netns
+// only for the look, since a socket held there would keep the netns, and its macvlan with the MAC a
+// pod made again needs, after the pod went.
+func (m *Meshnet) watchUplinks(ctx context.Context) {
+	ticker := time.NewTicker(uplinkPoll)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+		m.joinsMu.Lock()
+		pods := make(map[string]podUplinks, len(m.uplinks))
+		for k, u := range m.uplinks {
+			pods[k] = u
+		}
+		m.joinsMu.Unlock()
+		for key, u := range pods {
+			if !isNetNSValid(u.netNS) {
+				continue
+			}
+			for _, intf := range u.intfs {
+				if _, exists, err := wireutil.LinkInfo(u.netNS, intf); err == nil && !exists {
+					m.enqueueReconcile(key)
+					break
+				}
+			}
+		}
+	}
+}
+
 // syncCarrier gives each pod of a same-node join the carrier the other's admin state says, as a
 // cable does: each node end is up exactly when the interface on the other side is.
 func (m *Meshnet) syncCarrier(hostEnd string) {
@@ -485,6 +581,7 @@ func (m *Meshnet) syncCarrier(hostEnd string) {
 
 // watchHostEnds follows the node ends of same-node joins: a pod that shuts its interface takes the
 // carrier of its neighbour's at once, and a pod that goes takes it too, before any reconcile runs.
+// Any node end that goes queues its pod, so an interface deleted in a running pod is back at once.
 func (m *Meshnet) watchHostEnds(ctx context.Context) {
 	for ctx.Err() == nil {
 		updates := make(chan netlink.LinkUpdate, 256)
@@ -515,11 +612,20 @@ func (m *Meshnet) watchHostEnds(ctx context.Context) {
 				if !wireutil.IsHostEnd(name) {
 					continue
 				}
+				deleted := u.Header.Type == unix.RTM_DELLINK
+				// A node end goes with its pod's interface, deleted in the pod or on the node: the
+				// pod's pass makes the pair again now, not at the resync, on any transport. A pod
+				// that goes takes its node ends too, and its pass then finds nothing to wire.
+				if deleted {
+					if key, ok := m.takeHostEnd(name); ok {
+						m.enqueueReconcile(key)
+					}
+				}
 				j, joined := m.lookupJoin(name)
 				if !joined {
 					continue
 				}
-				if u.Header.Type == unix.RTM_DELLINK {
+				if deleted {
 					m.forgetJoin(name)
 					_ = wireutil.SetHostEndUp(j.peerHost, false)
 				} else {
@@ -552,6 +658,7 @@ func (m *Meshnet) pruneRemovedLinks(topo *unstructured.Unstructured, netNS strin
 		}
 		hostEnd := wireutil.HostEndName(topo.GetNamespace(), topo.GetName(), r.UID)
 		m.forgetJoin(hostEnd)
+		m.forgetHostEnd(hostEnd)
 		_ = wireutil.RemoveSegmenter(hostEnd)
 		_ = wireutil.RemoveHostLink(wireutil.HostVxlanName(topo.GetNamespace(), topo.GetName(), r.UID))
 	}
@@ -565,6 +672,7 @@ func (m *Meshnet) CleanupPodLinks(ctx context.Context, topo *unstructured.Unstru
 		return nil
 	}
 	m.forgetLinks(topo.GetNamespace() + "/" + topo.GetName())
+	m.setUplinks(topo.GetNamespace()+"/"+topo.GetName(), "", nil)
 	links, err := parsePodLinks(topo)
 	if err != nil {
 		return err
@@ -575,6 +683,7 @@ func (m *Meshnet) CleanupPodLinks(ctx context.Context, topo *unstructured.Unstru
 		}
 		hostEnd := wireutil.HostEndName(link.KubeNs, link.PodName, link.LinkUID)
 		m.forgetJoin(hostEnd)
+		m.forgetHostEnd(hostEnd)
 		_ = wireutil.RemoveSegmenter(hostEnd)
 		_ = wireutil.RemoveHostLink(wireutil.HostVxlanName(link.KubeNs, link.PodName, link.LinkUID))
 	}
@@ -1042,9 +1151,11 @@ func (m *Meshnet) RunControllerLoop(ctx context.Context) {
 	m.enqueueFullReconcile()
 	wireutil.RPSMask() // settled and logged once, before the first pass
 	go m.watchHostEnds(ctx)
+	go m.watchUplinks(ctx)
 	go m.serveMetrics(ctx)
+	m.publishVxlanMTU(ctx)
 	// The informer's resync reconciles every pod each minute; what a pod that left this node leaves
-	// on it is swept at the same pace.
+	// on it is swept at the same pace, and the node's vxlan MTU published again.
 	ticker := time.NewTicker(resyncPeriod)
 	defer ticker.Stop()
 	for {
@@ -1053,6 +1164,7 @@ func (m *Meshnet) RunControllerLoop(ctx context.Context) {
 			return
 		case <-ticker.C:
 			_ = m.CleanupOrphanedHostLinks(ctx)
+			m.publishVxlanMTU(ctx)
 		}
 	}
 }

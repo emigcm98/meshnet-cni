@@ -26,7 +26,9 @@ spec:
         - name: meshnet
           securityContext:
             privileged: true
-          image: ghcr.io/emigcm98/meshnet:latest
+          # The release these manifests belong to, set by each release commit, so the base at a tag
+          # deploys that tag's image.
+          image: ghcr.io/emigcm98/meshnet:v1.0.0
           imagePullPolicy: IfNotPresent
           command: ["./entrypoint.sh"]
           ports:

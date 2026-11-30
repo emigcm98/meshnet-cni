@@ -19,9 +19,10 @@ lint:
 test:
 	go test ./...
 
-## Run the tests that need network namespaces of their own, as root, with the user's module cache
+## Run the tests that need network namespaces of their own, as root, with the user's module cache;
+## one package at a time, since they all wire in the host's netns and one's clean-up can take another's links
 test-root:
-	sudo env "PATH=$$PATH" "GOMODCACHE=$$(go env GOMODCACHE)" go test -count=1 ./utils/wireutil/... ./daemon/...
+	sudo env "PATH=$$PATH" "GOMODCACHE=$$(go env GOMODCACHE)" go test -p 1 -count=1 ./utils/wireutil/... ./daemon/...
 
 # Build local binaries
 local-build:
@@ -118,6 +119,10 @@ offloads: wait-for-meshnet
 ## Check that a pod made again, on its node and on the other, keeps its MACs, and that a neighbour behind a bridge reaches it at once
 mac: wait-for-meshnet
 	tests/mac.sh
+
+## Check that an interface deleted in a running pod is back at once, within a node and across nodes, with its row
+remade: wait-for-meshnet
+	tests/remade.sh
 
 wait-for-meshnet:
 	kubectl wait --for condition=Ready pod -l name=meshnet -n meshnet   

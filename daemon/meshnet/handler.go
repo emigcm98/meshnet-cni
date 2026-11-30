@@ -125,6 +125,12 @@ func (m *Meshnet) SetAlive(ctx context.Context, pod *mpb.Pod) (*mpb.BoolResponse
 		if err != nil {
 			return err
 		}
+		// The rows belong to one sandbox: a new one starts without the last one's, even when that
+		// one's DEL never came, as when its node died.
+		prevNetNS, _, _ := unstructured.NestedString(result.Object, "status", "net_ns")
+		if pod.NetNs != "" && prevNetNS != "" && prevNetNS != pod.NetNs {
+			unstructured.RemoveNestedField(result.Object, "status", "links")
+		}
 
 		if err = unstructured.SetNestedField(result.Object, pod.SrcIp, "status", "src_ip"); err != nil {
 			mnetdLogger.Errorf("Failed to update pod's src_ip")

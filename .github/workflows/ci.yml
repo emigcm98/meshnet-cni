@@ -38,3 +38,4 @@ jobs:
       - run: make status
       - run: make offloads
       - run: make mac
+      - run: make remade

@@ -163,6 +163,39 @@ func TestUpdateReconcileStatusLinks(t *testing.T) {
 	}
 }
 
+// A row counts the times its end was made again in the sandbox: a making the pass reports, or an index
+// that changed with no making reported (a pass whose write was lost); a row new to the sandbox, a link
+// with another interface under its uid, or the end the pod started with, has none.
+func TestCountRemakes(t *testing.T) {
+	row := func(uid int, intf string, ifindex, remakes int) v1beta1.LinkStatus {
+		return v1beta1.LinkStatus{UID: uid, LocalIntf: intf, PeerPod: "p2", State: v1beta1.LinkUp, IfIndex: ifindex, Remakes: remakes}
+	}
+	failed := v1beta1.LinkStatus{UID: 1, LocalIntf: "eth1", PeerPod: "p2", State: v1beta1.LinkFailed, Remakes: 2}
+	for _, tt := range []struct {
+		name string
+		prev []v1beta1.LinkStatus
+		cur  v1beta1.LinkStatus
+		made bool
+		want int
+	}{
+		{"the end the pod started with", nil, row(1, "eth1", 10, 0), true, 0},
+		{"nothing made", []v1beta1.LinkStatus{row(1, "eth1", 10, 0)}, row(1, "eth1", 10, 0), false, 0},
+		{"made again", []v1beta1.LinkStatus{row(1, "eth1", 10, 0)}, row(1, "eth1", 11, 0), true, 1},
+		{"made again once more", []v1beta1.LinkStatus{row(1, "eth1", 11, 1)}, row(1, "eth1", 12, 0), true, 2},
+		{"kept", []v1beta1.LinkStatus{row(1, "eth1", 12, 2)}, row(1, "eth1", 12, 0), false, 2},
+		{"a making whose write was lost", []v1beta1.LinkStatus{row(1, "eth1", 10, 0)}, row(1, "eth1", 11, 0), false, 1},
+		{"failed keeps the count", []v1beta1.LinkStatus{row(1, "eth1", 12, 2)}, failed, false, 2},
+		{"made after a failure", []v1beta1.LinkStatus{failed}, row(1, "eth1", 13, 0), true, 3},
+		{"another interface under the uid", []v1beta1.LinkStatus{row(1, "eth1", 12, 2)}, row(1, "eth9", 14, 0), true, 0},
+		{"another uid", []v1beta1.LinkStatus{row(1, "eth1", 12, 2)}, row(2, "eth1", 14, 0), true, 0},
+	} {
+		got := countRemakes(tt.prev, []v1beta1.LinkStatus{tt.cur}, []bool{tt.made})
+		if got[0].Remakes != tt.want {
+			t.Errorf("%s: remakes %d, want %d", tt.name, got[0].Remakes, tt.want)
+		}
+	}
+}
+
 // What a pass writes reads back the same, shapings and their limit included, so an unchanged pass
 // finds nothing to write.
 func TestLinksRoundTrip(t *testing.T) {
