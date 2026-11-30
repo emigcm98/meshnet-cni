@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-01
+
+The first release of the fork, the CNI that KubeNDT 1.15.0 adopts.
+
 ### Added
 
 - The ConfigMap `meshnet-vxlan-mtu` in the daemon's namespace, where each node's daemon publishes under the node's name the largest MTU a link across nodes carries from it without fragmenting, at start and each minute; `manifests/base` creates it and gives the daemon a Role to read and patch only it. Over an IPv6 node address that MTU, and the default MTU of a link, is 20 bytes less than over IPv4.
@@ -49,3 +53,6 @@ All notable changes to this project are documented in this file. The format foll
 - The Docker Hub release, the kops overlay, the old entrypoint, the proto generation stage of the image and the material of the original README.
 - The gRPC wires (`daemon/grpcwire`, their CRD, overlays, RPCs and docs, and `INTER_NODE_LINK_TYPE`): a userspace datapath measured at 20 Mbit/s and 13 ms where VXLAN gives 10 Gbit/s and 0.23 ms. Without libpcap `meshnetd` is a static binary and the image runs on busybox.
 - The `Skip`, `SkipReverse` and `IsSkipped` RPCs, the `Remote` service with its `Update` and `daemon/vxlan`, which nothing calls since each daemon wires its own node's pods.
+
+[Unreleased]: https://github.com/emigcm98/meshnet-cni/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/emigcm98/meshnet-cni/compare/d7c306c...v1.0.0
