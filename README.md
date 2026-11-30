@@ -59,14 +59,20 @@ Each change of a link is an event on its Topology: `Wired` (a link made, made ag
 
 ## Install
 
-The manifests create the `meshnet` namespace, the CRD, the RBAC and a DaemonSet that runs `meshnetd` on every node and drops the `meshnet` binary and its CNI configuration there. There is no release yet: the first one, `v1.0.0`, comes with the KubeNDT release that adopts this fork. The base names the image of its release, set by each release commit, so `manifests/base?ref=vX.Y.Z` deploys the image of that version as it is. Until the first tag, apply `master` and set the image to the `sha-<commit>` of the commit you want:
+The manifests create the `meshnet` namespace, the CRD, the RBAC, the ConfigMap of each node's vxlan MTU and a DaemonSet that runs `meshnetd` on every node and drops the `meshnet` binary and its CNI configuration there. The base names the image of its release, set by each release commit, so `manifests/base?ref=vX.Y.Z` deploys that version as it is, the CRD included:
 
 ```sh
-kubectl apply -k "github.com/emigcm98/meshnet-cni/manifests/base?ref=master"
-kubectl -n meshnet set image ds/meshnet meshnet=ghcr.io/emigcm98/meshnet:sha-<commit>
+kubectl apply -k "github.com/emigcm98/meshnet-cni/manifests/base?ref=v1.0.0"
 ```
 
-Images live at `ghcr.io/emigcm98/meshnet`: every merge to `master` publishes `sha-<commit>`, and every `v*` tag will publish its version and `latest`.
+To try a commit between releases, apply it and set the image to its `sha-<commit>` (kustomize takes the full commit hash in `ref`):
+
+```sh
+kubectl apply -k "github.com/emigcm98/meshnet-cni/manifests/base?ref=<commit>"
+kubectl -n meshnet set image ds/meshnet meshnet=ghcr.io/emigcm98/meshnet:sha-<short commit>
+```
+
+Images live at `ghcr.io/emigcm98/meshnet`: every merge to `master` publishes `sha-<commit>`, and every `v*` tag publishes its version and `latest`.
 
 ## Develop
 
