@@ -6,6 +6,8 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Added
 
+- The ConfigMap `meshnet-vxlan-mtu` in the daemon's namespace, where each node's daemon publishes under the node's name the largest MTU a link across nodes carries from it without fragmenting, at start and each minute; `manifests/base` creates it and gives the daemon a Role to read and patch only it. Over an IPv6 node address that MTU, and the default MTU of a link, is 20 bytes less than over IPv4.
+- `status.links[].remakes`, how many times the daemon made a link's end again while its pod ran, absent for the end the pod started with, so whoever configured the interface can tell it lost that configuration; the CRD is applied again with the image, or it is pruned. The ADD of a new sandbox of a pod drops the rows of the last one, even when its DEL never came.
 - `status.links[].peer_shaping`, the shaping the peer declares for what it sends, as it declares it, once the node end of this side carries it, and `status.links[].shaping`, an uplink's own once its interface carries it, so a shaping can be waited for as an MTU is; the CRD is applied again with the image, or the two are pruned.
 - `meshnetd` wires the links: a controller watches the Topology resources and reconciles every local pod when it or a peer changes and once a minute, so a link removed by hand or left behind by a moved pod comes back by itself. The reconcile's last error is in `status.plumbing_error`.
 - `mtu` per link, optional: both ends get the larger of the two requests, `LINK_MTU` on the daemon when neither asks, and otherwise what a vxlan over the node's interface carries, 1450 on a 1500 network, on one node as across nodes.
@@ -19,6 +21,8 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Changed
 
+- The DaemonSet of `manifests/base` names the image of its release, `v1.0.0`, where it named `latest`, which the workflow publishes only with a tag; each release commit sets its own, so the base at a tag deploys that tag's image.
+- An interface deleted inside a running pod on a link across nodes, or its node end deleted on the node, is made again at once, as one within a node already was, and an uplink deleted in its pod within a second, where both waited for the minute's pass with their row `up` and the old index meanwhile.
 - The daemon answers the plugin's lookup of a pod without a Topology, as one whose Topology went with its namespace before the pod's DEL, as NotFound, logged at info instead of as two errors per pod; a DEL whose Topology goes between that lookup and marking the pod dead succeeds, where it failed and the kubelet ran it again.
 - A link end that declares no `mac` is born with one derived from the cluster (the UID of the `kube-system` namespace, which the daemon's ClusterRole now reads), its namespace, its pod and its interface, where it had a random one, so a pod made again on any node keeps its MACs and a neighbour that reaches it through a bridge no longer waits 20 to 35 s for its neighbour table to forget the old one. Ends that are there keep the MAC they have until they are made again, and an uplink gets its MAC before it comes up.
 - A pass over a pod that fails is tried again after 250 ms and at twice the wait each time, up to 16 s, where it waited for the next change or the minute's pass.
@@ -27,7 +31,7 @@ All notable changes to this project are documented in this file. The format foll
 - The plugin only registers the pod with the daemon and waits up to 30 s for its interfaces, then lets the pod start; the controller and its tests come from KNE's meshnet. `status.skipped` is no longer read.
 - A link that fails no longer stops the pass over its pod: it is marked failed and the other links are wired.
 - Each end of a link in a pod is a veth whose other end stays on the node, joined to its peer's by tc redirects or a vxlan between nodes, so a pod's interface never changes when its peer moves. A pod gets its interfaces as soon as it starts, whether its peers are up or not. The node ends sit at the largest MTU a veth takes, so the pod ends alone decide a link's MTU.
-- The CI's actions are on their current major versions, and `make test-root` uses the user's module cache instead of downloading every module again as root.
+- The CI's actions are on their current major versions, and `make test-root` uses the user's module cache instead of downloading every module again as root, and runs one package at a time, since they all wire in the host's netns.
 - The module is `github.com/emigcm98/meshnet-cni`, built with Go 1.26 and the current Kubernetes client libraries.
 - The image is `ghcr.io/emigcm98/meshnet`, published by the Image workflow as `sha-<commit>` on every merge to master and as its tag and `latest` on every `v*` tag.
 - The CI checks gofmt and vet before the unit tests, runs the tests that need network namespaces as root, and runs the three-node e2e, the eviction, live links and off links tests on a kind of two workers, with kind 0.33 and kustomize 5.8.

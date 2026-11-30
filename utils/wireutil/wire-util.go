@@ -96,16 +96,25 @@ func DefaultRouteInterface() string {
 }
 
 // vxlanOverhead is what VXLAN over IPv4 adds to a frame: outer IP, UDP and VXLAN headers and the
-// inner Ethernet header.
-const vxlanOverhead = 50
+// inner Ethernet header; over IPv6 the outer IP header is 20 bytes longer.
+const (
+	vxlanOverhead  = 50
+	vxlanOverhead6 = 70
+)
 
-// VxlanMTU returns the largest MTU a vxlan over the interface parent carries, 1450 when parent is
-// unknown, which is what a 1500-byte network gives.
-func VxlanMTU(parent string) int {
+// VxlanMTU returns the largest MTU a vxlan over the interface parent carries without fragmenting,
+// from a node whose address is nodeIP: what parent carries less the vxlan's headers, as on a
+// 1500-byte network when parent is unknown. Larger frames still cross, the node fragmenting the
+// outer packet, at the cost of the fragments.
+func VxlanMTU(parent, nodeIP string) int {
+	overhead := vxlanOverhead
+	if ip := net.ParseIP(nodeIP); ip != nil && ip.To4() == nil {
+		overhead = vxlanOverhead6
+	}
 	if parent != "" {
-		if l, err := netlink.LinkByName(parent); err == nil && l.Attrs().MTU > vxlanOverhead {
-			return l.Attrs().MTU - vxlanOverhead
+		if l, err := netlink.LinkByName(parent); err == nil && l.Attrs().MTU > overhead {
+			return l.Attrs().MTU - overhead
 		}
 	}
-	return 1500 - vxlanOverhead
+	return 1500 - overhead
 }

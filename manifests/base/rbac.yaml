@@ -27,6 +27,31 @@ rules:
     resourceNames: ["kube-system"]
     verbs: ["get"]
 ---
+# Only the ConfigMap where each node's daemon publishes its vxlan MTU, in the daemon's namespace.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: meshnet-role
+rules:
+  - apiGroups:
+    - ""
+    resources:
+    - configmaps
+    resourceNames: ["meshnet-vxlan-mtu"]
+    verbs: ["get", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: meshnet-rolebinding
+roleRef:
+  kind: Role
+  name: meshnet-role
+  apiGroup: rbac.authorization.k8s.io
+subjects:
+- kind: ServiceAccount
+  name: meshnet
+---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:

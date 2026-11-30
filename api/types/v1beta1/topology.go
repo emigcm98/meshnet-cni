@@ -66,6 +66,10 @@ type LinkStatus struct {
 	PeerShaping *Shaping `json:"peer_shaping,omitempty"`
 	// Shaping is an uplink's own, as it declares it, once its interface carries it.
 	Shaping *Shaping `json:"shaping,omitempty"`
+	// Remakes is how many times the daemon made this end again while the pod ran, as when the
+	// interface was deleted inside the pod; absent for the end the pod started with. The rows go
+	// with the pod's sandbox, so it starts again with each.
+	Remakes int `json:"remakes,omitempty"`
 }
 
 type Skipped struct {

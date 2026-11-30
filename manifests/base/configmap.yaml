@@ -1,0 +1,6 @@
+# Each node's daemon writes here, under the node's name, the largest MTU a link across nodes carries
+# from that node without fragmenting: the MTU of its vxlan source interface less 50, or 70 over IPv6.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: meshnet-vxlan-mtu

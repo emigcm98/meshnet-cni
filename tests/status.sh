@@ -116,6 +116,8 @@ check "removed: gone from the status, with an event" eval '[ -z "$(field r1 4703
 $K -n $NS exec r1 -- ping -c 3 -W 1 10.47.1.2 >/dev/null 2>&1
 check "the metrics on $A have r1 eth1 up" eval 'metrics | grep -q "^meshnet_link_up{namespace=\"$NS\",pod=\"r1\",interface=\"eth1\",peer_pod=\"r2\",uid=\"4701\"} 1"'
 check "and count what r1 sends on it" counted
+vxlanmtu() { $K -n meshnet get configmap meshnet-vxlan-mtu -o jsonpath="{.data.$1}" | grep -E -q '^[0-9]{3,5}$'; }
+check "the vxlan MTU of $A and $B published in the ConfigMap" eval 'vxlanmtu $A && vxlanmtu $B'
 
 stop r1
 check "r1 gone: its links' status goes with it" eval '[ -z "$($K -n $NS get topology r1 -o jsonpath="{.status.links}")" ]'

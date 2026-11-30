@@ -59,15 +59,22 @@ type Meshnet struct {
 	// retries are the pods whose last pass failed, by key, for their next try.
 	retryMu sync.Mutex
 	retries map[string]*passRetry
-	// joins are the same-node joins by node end, for the carrier watcher.
-	joinsMu sync.Mutex
-	joins   map[string]hostJoin
+	// joins are the same-node joins by node end, for the carrier watcher, and hostEnds the pod of
+	// every node end a pass wired, so the watcher brings one that goes back at once.
+	joinsMu  sync.Mutex
+	joins    map[string]hostJoin
+	hostEnds map[string]string
+	// uplinks are the uplinks each local pod's last pass wired, which have no node end to follow,
+	// for the uplink watcher to look for in the pod.
+	uplinks map[string]podUplinks
 	// nodeName is reported in each link's status, recorder makes the links' events, and podLinks
 	// keeps the last status of each local pod's links for the metrics.
 	nodeName string
-	recorder record.EventRecorder
-	linksMu  sync.Mutex
-	podLinks map[string][]v1beta1.LinkStatus
+	// vxlanMTUSaid is what the daemon last logged of publishing the node's vxlan MTU, to log changes only.
+	vxlanMTUSaid string
+	recorder     record.EventRecorder
+	linksMu      sync.Mutex
+	podLinks     map[string][]v1beta1.LinkStatus
 }
 
 var mnetdLogger = log.WithFields(log.Fields{"daemon": "meshnetd"})
@@ -130,7 +137,7 @@ func New(cfg Config) (*Meshnet, error) {
 	if nodeIntf == "" {
 		nodeIntf = wireutil.DefaultRouteInterface()
 	}
-	defaultMTU := wireutil.VxlanMTU(nodeIntf)
+	defaultMTU := wireutil.VxlanMTU(nodeIntf, nodeIP)
 	mnetdLogger.Infof("Node address %s, VXLAN source interface %q, default link MTU %d", nodeIP, nodeIntf, defaultMTU)
 
 	lis, err := net.Listen("tcp", fmt.Sprintf(":%d", cfg.Port))
