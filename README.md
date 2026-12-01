@@ -97,4 +97,4 @@ The gRPC code under `daemon/proto` is generated and committed; `make proto` rege
 
 ## License
 
-BSD 3-Clause, see `LICENSE`.
+BSD 3-Clause, see `LICENSE`, with parts ported from OpenConfig KNE under the Apache License 2.0, see `LICENSE-APACHE`; `NOTICE` says which.

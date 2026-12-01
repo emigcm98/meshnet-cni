@@ -15,6 +15,6 @@ RUN go build -ldflags="-s -w" -o meshnet ./plugin && \
 FROM busybox:1.37.0
 COPY --from=build /src/meshnet /src/meshnetd /
 COPY docker/entrypoint.sh /entrypoint.sh
-COPY LICENSE /
+COPY LICENSE LICENSE-APACHE NOTICE /
 RUN chmod +x /entrypoint.sh
 ENTRYPOINT ["/entrypoint.sh"]

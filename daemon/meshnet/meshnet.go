@@ -99,7 +99,9 @@ func restConfig() (*rest.Config, error) {
 		}
 	}
 	// A full pass reads every Topology and writes the status of the ones it touches, which the
-	// client's default rate limit of 5 requests per second turns into minutes on a large lab.
+	// client's default rate limit of 5 requests per second turns into minutes on a large lab. The
+	// limits are KNE's: openconfig/kne, third_party/meshnet/daemon/meshnet/meshnet.go at 5a1676c
+	// (Apache 2.0).
 	if rCfg.QPS < 100 {
 		rCfg.QPS = 100
 	}
@@ -177,7 +179,8 @@ func (m *Meshnet) Stop() {
 }
 
 // interceptorLogger adapts a logrus logger to the v2 middleware, which no
-// longer ships a logrus binding of its own.
+// longer ships a logrus binding of its own. It and replaceGrpcLogger are adapted from
+// openconfig/kne, third_party/meshnet/daemon/meshnet/meshnet.go at 5a1676c (Apache 2.0).
 func interceptorLogger(l log.FieldLogger) logging.Logger {
 	return logging.LoggerFunc(func(_ context.Context, lvl logging.Level, msg string, fields ...any) {
 		f := make(map[string]any, len(fields)/2)

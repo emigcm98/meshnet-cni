@@ -1,0 +1,25 @@
+Meshnet CNI, KubeNDT's fork
+https://github.com/emigcm98/meshnet-cni
+
+This is a fork of networkop/meshnet-cni (https://github.com/networkop/meshnet-cni) from its master at d7c306c (May 2023). The original is copyright (c) 2018 Michael Kashin and distributed under the BSD 3-Clause License in LICENSE. The fork's own changes, copyright (c) 2026 Emilio García de la Calera Molina, are distributed under the same license.
+
+Some files of the original carry a header of their own, copyright 2021 or 2023 Google LLC under the Apache License 2.0, and keep it, with a line saying that the fork changed them: the ones under api/types/v1beta1 and api/clientset/v1beta1.
+
+Parts of the fork are ported from the meshnet tree of OpenConfig KNE (https://github.com/openconfig/kne, third_party/meshnet at commit 5a1676c), a fork of networkop/meshnet-cni whose own changes are under the Apache License 2.0, the text of which is in LICENSE-APACHE, while what it keeps of the original stays under the BSD 3-Clause License. Each of these files says in a comment what it takes from KNE and, where the fork changed it, that it did:
+
+daemon/cni/cni.go (the wait for the primary CNI's configuration)
+daemon/main.go
+daemon/meshnet/controller.go
+daemon/meshnet/controller_test.go
+daemon/meshnet/handler.go (the reads and writes of a pod's Topology, and Get)
+daemon/meshnet/handler_test.go
+daemon/meshnet/meshnet.go (the client's rate limits and the gRPC logging)
+daemon/meshnet/meshnet_test.go
+daemon/meshnet/mtu.go
+daemon/meshnet/mtu_test.go
+daemon/meshnet/status.go (the status write, grown from KNE's)
+plugin/meshnet.go (the loading of the configuration, the register-and-wait ADD and the DEL)
+utils/wireutil/mtu.go
+utils/wireutil/mtu_test.go
+utils/wireutil/sys_tune.go
+utils/wireutil/veth.go (the link description and the offloads that offloads: false switches off)

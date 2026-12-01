@@ -90,7 +90,8 @@ func setLinks(topo *unstructured.Unstructured, links []v1beta1.LinkStatus) error
 
 // updateReconcileStatus writes the plumbing error of a pass and, when the pod is this node's, the
 // state of its links, in one write and only if something changed; the changes of the links become
-// events on the Topology.
+// events on the Topology. It grew from updatePlumbingErrorStatus in openconfig/kne,
+// third_party/meshnet/daemon/meshnet/controller.go at 5a1676c (Apache 2.0).
 func (m *Meshnet) updateReconcileStatus(ctx context.Context, topo *unstructured.Unstructured, errMsg string, res podReconcile) error {
 	key := topo.GetNamespace() + "/" + topo.GetName()
 	if res.owned {

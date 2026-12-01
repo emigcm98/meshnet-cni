@@ -1,5 +1,6 @@
-// The register-and-wait ADD and the DEL are ported from openconfig/kne, third_party/meshnet/plugin/meshnet.go
-// at 5a1676c (Apache 2.0), without the gRPC wires.
+// The loading of the configuration, the register-and-wait ADD and the DEL are ported from openconfig/kne,
+// third_party/meshnet/plugin/meshnet.go at 5a1676c (Apache 2.0), without the gRPC wires, and changed since
+// in this fork.
 
 package main
 
@@ -260,7 +261,7 @@ func main() {
 	}
 
 	retCode := 0
-	e := skel.PluginMainWithError(cmdAdd, cmdGet, cmdDel, version.All, "CNI plugin meshnet v0.3.0")
+	e := skel.PluginMainWithError(cmdAdd, cmdGet, cmdDel, version.All, "CNI plugin meshnet")
 	if e != nil {
 		log.Errorf("failed to run meshnet cni: %v", e.Print())
 		retCode = 1
