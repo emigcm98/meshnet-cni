@@ -4,6 +4,11 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Fixed
+
+- The text of the Apache License 2.0, which covers the parts ported from KNE's meshnet and the original's files with a Google header, is in `LICENSE-APACHE`, and a `NOTICE` says where each part of the fork comes from; every file with code from KNE says so in a comment, and the ones with a Google header say that the fork changed them; the image carries both files next to `LICENSE`.
+- The `meshnet` binary run by hand presents itself as `CNI plugin meshnet`, without the original's `v0.3.0`.
+
 ## [1.0.0] - 2026-12-01
 
 The first release of the fork, the CNI that KubeNDT 1.15.0 adopts.

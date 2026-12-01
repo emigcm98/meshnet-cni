@@ -1,3 +1,7 @@
+// The reads and writes of a pod's Topology through the informer's cache, and Get, are adapted from
+// openconfig/kne, third_party/meshnet/daemon/meshnet/handler.go at 5a1676c (Apache 2.0), and changed since
+// in this fork.
+
 package meshnet
 
 import (
@@ -54,8 +58,8 @@ func (m *Meshnet) updateStatus(ctx context.Context, obj *unstructured.Unstructur
 	return err
 }
 
-// Get is ported from openconfig/kne, third_party/meshnet/daemon/meshnet/handler.go at 5a1676c (Apache 2.0):
-// a Topology without links is a pod with nothing to wire, not an error.
+// Get answers the plugin with a pod's links: a Topology without links is a pod with nothing to wire,
+// not an error, and a pod without a Topology is NotFound.
 func (m *Meshnet) Get(ctx context.Context, pod *mpb.PodQuery) (*mpb.Pod, error) {
 	mnetdLogger.Infof("Retrieving %s's metadata from K8s...", pod.Name)
 

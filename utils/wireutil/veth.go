@@ -1,5 +1,6 @@
 // The link description and the offloads switched off by `offloads: false` are from openconfig/kne,
-// third_party/meshnet/utils/wireutil/veth.go at 5a1676c (Apache 2.0); the wiring itself is hostends.go.
+// third_party/meshnet/utils/wireutil/veth.go at 5a1676c (Apache 2.0), and changed since in this fork; the
+// wiring itself is hostends.go.
 
 package wireutil
 

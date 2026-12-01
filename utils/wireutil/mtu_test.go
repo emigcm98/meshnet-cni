@@ -1,4 +1,5 @@
-// Ported from openconfig/kne, third_party/meshnet/utils/wireutil/mtu_test.go at 5a1676c (Apache 2.0).
+// Ported from openconfig/kne, third_party/meshnet/utils/wireutil/mtu_test.go at 5a1676c (Apache 2.0), its
+// wiring test changed to the fork's EnsurePodEnd.
 
 package wireutil_test
 

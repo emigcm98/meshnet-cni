@@ -98,7 +98,8 @@ func saveConfList(m map[string]interface{}) error {
 
 // Init installs meshnet CNI configuration. The daemon usually starts next to the
 // primary CNI, which may not have left its configuration yet, so it waits for one
-// instead of dying; the wait follows KNE's daemon/cni/cni.go.
+// instead of dying; the wait is adapted from openconfig/kne, third_party/meshnet/daemon/cni/cni.go
+// at 5a1676c (Apache 2.0).
 func Init(ctx context.Context) error {
 	var (
 		conf map[string]interface{}

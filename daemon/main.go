@@ -14,6 +14,8 @@ import (
 	log "github.com/sirupsen/logrus"
 )
 
+// main is adapted from openconfig/kne, third_party/meshnet/daemon/main.go at 5a1676c (Apache 2.0):
+// without the gRPC wires, and stopping the server on SIGTERM.
 func main() {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
