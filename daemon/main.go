@@ -5,7 +5,6 @@ import (
 	"flag"
 	"os"
 	"os/signal"
-	"strconv"
 	"syscall"
 
 	"github.com/emigcm98/meshnet-cni/daemon/cni"
@@ -27,10 +26,6 @@ func main() {
 	defer cni.Cleanup()
 
 	isDebug := flag.Bool("d", false, "enable debugging")
-	grpcPort, err := strconv.Atoi(os.Getenv("GRPC_PORT"))
-	if err != nil || grpcPort == 0 {
-		grpcPort = wireutil.GRPCDefaultPort
-	}
 	flag.Parse()
 	log.SetLevel(log.InfoLevel)
 	if *isDebug {
@@ -41,7 +36,7 @@ func main() {
 	meshnet.InitLogger()
 
 	m, err := meshnet.New(meshnet.Config{
-		Port: grpcPort,
+		Socket: wireutil.DaemonSocket,
 	})
 	if err != nil {
 		log.Errorf("failed to create meshnet: %v", err)
