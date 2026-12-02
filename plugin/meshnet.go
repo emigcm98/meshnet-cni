@@ -29,15 +29,13 @@ import (
 )
 
 const (
-	localhost = "localhost"
 	// linksWait is how long an ADD waits for the daemon to wire the pod's links before it lets the pod
 	// start anyway; a link whose peer is not up yet arrives later, from the daemon's reconcile.
 	linksWait = 30 * time.Second
 )
 
-var (
-	localDaemon = localhost + ":" + fmt.Sprintf("%d", wireutil.GRPCDefaultPort)
-)
+// localDaemon is the gRPC target of the daemon of this node, a variable for the tests.
+var localDaemon = wireutil.DaemonTarget(wireutil.DaemonSocket)
 
 type netConf struct {
 	types.NetConf
@@ -240,8 +238,11 @@ func cmdDel(args *skel.CmdArgs) error {
 	localPod.NetNs = ""
 	localPod.SrcIp = ""
 	localPod.ContainerId = ""
+	// A DEL that fails stops the chain before the IPAM plugin, which then keeps the pod's address, and
+	// containerd takes an error that says "not found" as done and never runs it again. So the DEL
+	// succeeds anyway: the daemon clears a sandbox whose netns went, and the next ADD replaces it.
 	if _, err := meshnetClient.SetAlive(ctx, localPod); err != nil {
-		return fmt.Errorf("del: could not set alive: %v", err)
+		log.Errorf("Del: could not mark pod %s:%s dead: %v", kubeNs, podName, err)
 	}
 
 	for _, link := range localPod.Links {
@@ -261,9 +262,12 @@ func main() {
 	}
 
 	retCode := 0
-	e := skel.PluginMainWithError(cmdAdd, cmdGet, cmdDel, version.All, "CNI plugin meshnet")
-	if e != nil {
-		log.Errorf("failed to run meshnet cni: %v", e.Print())
+	if e := skel.PluginMainWithError(cmdAdd, cmdGet, cmdDel, version.All, "CNI plugin meshnet"); e != nil {
+		log.Errorf("failed to run meshnet cni: %v", e)
+		// The runtime reads the error from stdout.
+		if err := e.Print(); err != nil {
+			log.Errorf("failed to print the error: %v", err)
+		}
 		retCode = 1
 	}
 	fp.Close()

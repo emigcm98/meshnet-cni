@@ -9,7 +9,21 @@ import (
 	"github.com/vishvananda/netlink"
 )
 
-const GRPCDefaultPort = 51111
+// DaemonSocket names the abstract unix socket on which the daemon serves the plugin of its node. It
+// lives in the node's network namespace, which the daemon shares through hostNetwork and in which the
+// runtime runs the plugin, so it needs no file on the host, no port an outgoing connection of the node
+// could take from the ephemeral range, and nothing listens on the node's addresses.
+const DaemonSocket = "meshnetd"
+
+// ListenDaemon listens on the abstract unix socket name in the caller's network namespace.
+func ListenDaemon(name string) (net.Listener, error) {
+	return net.Listen("unix", "@"+name)
+}
+
+// DaemonTarget is the gRPC target of the abstract unix socket name.
+func DaemonTarget(name string) string {
+	return "unix-abstract:" + name
+}
 
 func SetTxChecksumOff(intfName, nsName string) error {
 	var vethNs ns.NetNS

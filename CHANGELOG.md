@@ -8,8 +8,14 @@ All notable changes to this project are documented in this file. The format foll
 
 - `line_rate` on a link end, the speed of its cable for the traffic it sends, with tc's units: a tbf at the root of the peer's node end with the `shaping` as its child, so the lower rate wins and either one changes without the other; without a shaping its queue holds 100 ms of the rate and at least 16 frames. The receiving end's row says it carries it in `peer_line_rate`, an uplink's in its `line_rate`, and an invalid one keeps the last valid one; the CRD is applied again with the image, or both fields are pruned. A node end without a line rate keeps its tree as it was.
 
+### Changed
+
+- The plugin reaches `meshnetd` over the abstract unix socket `@meshnetd` in the node's network namespace, where it used TCP port 51111 on every address of the node, without authentication, a port that an outgoing connection of the node could also take from the ephemeral range and so stop the CNI. `GRPC_PORT` is gone; the plugin never read it. The DaemonSet needs no change for it, and on each node the plugin and the daemon change together.
+- The metrics moved from port 51112 to 21112, below the ephemeral range, where a connection of the node had taken it; a port that is taken is tried again every 30 s rather than left without metrics until the daemon restarts.
+
 ### Fixed
 
+- The plugin's DEL succeeds when it cannot mark the pod dead: a DEL that failed stopped the chain before the IPAM plugin, and containerd took an error that said "not found" as done, so the pod's address stayed reserved; the stock Meshnet did it to pods deleted with their namespace, and the fork still could when the API server did not answer. The plugin's log says the error of a failed call, where it said `<nil>`.
 - A netem shaping changed so that it drops its `rate`, reordering, corruption or correlations now loses them: the kernel kept what a change in place left out, as a dropped rate, so such a netem comes in fresh.
 
 - The text of the Apache License 2.0, which covers the parts ported from KNE's meshnet and the original's files with a Google header, is in `LICENSE-APACHE`, and a `NOTICE` says where each part of the fork comes from; every file with code from KNE says so in a comment, and the ones with a Google header say that the fork changed them; the image carries both files next to `LICENSE`.

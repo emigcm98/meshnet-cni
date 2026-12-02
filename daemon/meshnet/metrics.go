@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"sort"
@@ -17,8 +18,13 @@ import (
 	"github.com/vishvananda/netlink"
 )
 
-// metricsDefaultPort serves the links' metrics, next to the gRPC port; METRICS_PORT=0 turns it off.
-const metricsDefaultPort = 51112
+// metricsDefaultPort serves the links' metrics; METRICS_PORT moves it and 0 turns it off. It sits
+// below Linux's ephemeral range (32768 to 60999) and NodePort's (30000 to 32767), since the daemon
+// runs with hostNetwork and an outgoing connection of the node can take a port of the former.
+const metricsDefaultPort = 21112
+
+// metricsRetry is how often the daemon tries again a metrics port that is taken.
+var metricsRetry = 30 * time.Second
 
 func metricsPort() int {
 	if v, ok := os.LookupEnv("METRICS_PORT"); ok {
@@ -171,13 +177,43 @@ func (m *Meshnet) serveMetrics(ctx context.Context) {
 		w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
 		writeMetrics(w, snapshot, readNodeEnd)
 	})
-	srv := &http.Server{Addr: fmt.Sprintf(":%d", port), Handler: mux, ReadHeaderTimeout: 5 * time.Second}
+	lis, err := listenMetrics(ctx, fmt.Sprintf(":%d", port))
+	if err != nil {
+		return
+	}
+	srv := &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second}
 	go func() {
 		<-ctx.Done()
 		_ = srv.Close()
 	}()
-	mnetdLogger.Infof("Metrics on :%d/metrics", port)
-	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+	if err := srv.Serve(lis); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		mnetdLogger.Errorf("serveMetrics: %v", err)
+	}
+}
+
+// listenMetrics binds addr and, while it cannot, tries again every metricsRetry until ctx ends, saying
+// so once when it fails and once when it binds, so a port held by a connection of the node serves the
+// metrics once that connection lets it go, and the wiring never waits for it.
+func listenMetrics(ctx context.Context, addr string) (net.Listener, error) {
+	failed := false
+	for {
+		lis, err := net.Listen("tcp", addr)
+		if err == nil {
+			if failed {
+				mnetdLogger.Infof("Metrics on %s/metrics, bound at last", addr)
+			} else {
+				mnetdLogger.Infof("Metrics on %s/metrics", addr)
+			}
+			return lis, nil
+		}
+		if !failed {
+			mnetdLogger.Errorf("serveMetrics: %v; trying again every %s", err, metricsRetry)
+			failed = true
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(metricsRetry):
+		}
 	}
 }

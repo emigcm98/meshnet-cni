@@ -67,7 +67,7 @@ has() { field $1 $2 $3 | grep -q "$4"; }
 event() { # pod reason text
   $K -n $NS get events --field-selector "involvedObject.kind=Topology,involvedObject.name=$1,reason=$2" -o jsonpath='{.items[*].message}' | grep -q "$3"
 }
-metrics() { $K -n meshnet exec "$($K -n meshnet get pod -l name=meshnet --field-selector spec.nodeName=$A -o jsonpath='{.items[0].metadata.name}')" -- wget -qO- localhost:51112/metrics; }
+metrics() { $K -n meshnet exec "$($K -n meshnet get pod -l name=meshnet --field-selector spec.nodeName=$A -o jsonpath='{.items[0].metadata.name}')" -- wget -qO- localhost:21112/metrics; }
 counted() { metrics | grep "^meshnet_link_transmit_bytes_total{namespace=\"$NS\",pod=\"r1\",interface=\"eth1\"" | awk '{exit !($2 > 0)}'; }
 patch() { $K -n $NS patch topology $1 --type=json -p "$2" >/dev/null; }
 start() {

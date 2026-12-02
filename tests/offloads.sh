@@ -88,7 +88,7 @@ faster() { # description on off
 }
 # metric prints the value of a link metric of pod $2, interface $3, from the daemon on node $1.
 metric() {
-  $K -n meshnet exec "$($K -n meshnet get pod -l name=meshnet --field-selector spec.nodeName=$1 -o jsonpath='{.items[0].metadata.name}')" -- wget -qO- localhost:51112/metrics |
+  $K -n meshnet exec "$($K -n meshnet get pod -l name=meshnet --field-selector spec.nodeName=$1 -o jsonpath='{.items[0].metadata.name}')" -- wget -qO- localhost:21112/metrics |
     sed -n "s/^$4{namespace=\"$NS\",pod=\"$2\",interface=\"$3\",[^}]*} \([0-9]*\)$/\1/p"
 }
 # per_packet sends one TCP stream for 5 s from o1 to address $1 and checks that netem dropped, per

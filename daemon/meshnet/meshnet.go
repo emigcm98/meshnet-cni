@@ -33,7 +33,8 @@ import (
 )
 
 type Config struct {
-	Port     int
+	// Socket is the abstract unix socket the plugin reaches the daemon on, wireutil.DaemonSocket.
+	Socket   string
 	GRPCOpts []grpc.ServerOption
 }
 
@@ -142,9 +143,9 @@ func New(cfg Config) (*Meshnet, error) {
 	defaultMTU := wireutil.VxlanMTU(nodeIntf, nodeIP)
 	mnetdLogger.Infof("Node address %s, VXLAN source interface %q, default link MTU %d", nodeIP, nodeIntf, defaultMTU)
 
-	lis, err := net.Listen("tcp", fmt.Sprintf(":%d", cfg.Port))
+	lis, err := wireutil.ListenDaemon(cfg.Socket)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("failed to listen on @%s: %w", cfg.Socket, err)
 	}
 
 	m := &Meshnet{
@@ -170,7 +171,7 @@ func New(cfg Config) (*Meshnet, error) {
 }
 
 func (m *Meshnet) Serve() error {
-	mnetdLogger.Infof("GRPC server has started on port: %d", m.config.Port)
+	mnetdLogger.Infof("GRPC server has started on @%s", m.config.Socket)
 	return m.s.Serve(m.lis)
 }
 
