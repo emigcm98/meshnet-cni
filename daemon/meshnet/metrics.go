@@ -85,7 +85,7 @@ var counterFamilies = []metricFamily{
 	{"meshnet_link_transmit_bytes_total", "counter", "Bytes the pod sent on the link.", func(c linkCounters) uint64 { return c.txBytes }},
 	{"meshnet_link_transmit_packets_total", "counter", "Packets the pod sent on the link.", func(c linkCounters) uint64 { return c.txPackets }},
 	{"meshnet_link_transmit_drops_total", "counter", "Packets from the pod dropped on the node end.", func(c linkCounters) uint64 { return c.txDrops }},
-	{"meshnet_link_shaping_drops_total", "counter", "Packets towards the pod dropped by the link's shaping: loss and full queues.", func(c linkCounters) uint64 { return c.shapingDrops }},
+	{"meshnet_link_shaping_drops_total", "counter", "Packets towards the pod dropped by the link's shaping and line rate: loss and full queues.", func(c linkCounters) uint64 { return c.shapingDrops }},
 }
 
 // writeMetrics writes the Prometheus text of the local pods' links in podLinks (keyed namespace/pod),

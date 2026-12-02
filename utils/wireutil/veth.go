@@ -26,6 +26,7 @@ type PodLinkConfig struct {
 	Offloads    *bool    // tx offloads of the local end, on or off; nil keeps the kernel's
 	Unplugged   bool     // the cable pulled, as the local end declares it
 	Shaping     *Shaping // of the traffic the local end sends
+	LineRate    string   // the cable's speed for the traffic the local end sends, under its shaping
 }
 
 var txOffloadDisabledMap = map[string]bool{

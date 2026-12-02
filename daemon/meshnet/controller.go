@@ -154,6 +154,7 @@ func parsePodLinks(topo *unstructured.Unstructured) ([]wireutil.PodLinkConfig, e
 			offloads = &on
 		}
 		unplugged, _, _ := unstructured.NestedBool(rl, "unplugged")
+		lineRate, _, _ := unstructured.NestedString(rl, "line_rate")
 
 		links = append(links, wireutil.PodLinkConfig{
 			PodName:     podName,
@@ -171,6 +172,7 @@ func parsePodLinks(topo *unstructured.Unstructured) ([]wireutil.PodLinkConfig, e
 			Offloads:    offloads,
 			Unplugged:   unplugged,
 			Shaping:     parseShaping(rl),
+			LineRate:    lineRate,
 		})
 	}
 	return links, nil
@@ -282,7 +284,7 @@ func (m *Meshnet) reconcilePodLinksInternal(ctx context.Context, topo *unstructu
 			}
 			res.made[i] = made
 			res.uplinks = append(res.uplinks, link.LocalIntf)
-			st.Shaping = apiShaping(link.Shaping)
+			st.Shaping, st.LineRate = apiShaping(link.Shaping), link.LineRate
 			joins[i] = joinResult{transport: "macvlan"}
 			continue
 		}
@@ -308,30 +310,51 @@ func (m *Meshnet) reconcilePodLinksInternal(ctx context.Context, topo *unstructu
 		}
 		res.made[i] = made
 		m.rememberHostEnd(end.Host, topo.GetNamespace()+"/"+topo.GetName())
-		// The traffic towards this pod is shaped on its node end, as the peer declares what it sends. A
-		// shaping that drops, duplicates, reorders or corrupts packets gets the segmenting hop in front
-		// of the node end, set before the join, which goes through it when it is there; an invalid
-		// shaping leaves the hop as it is, as it leaves the last valid one on the node end.
+		// The traffic towards this pod is shaped on its node end, as the peer declares what it sends: its
+		// line rate and over it its shaping, each on its own, so an invalid declaration of one leaves the
+		// last valid one of it on the node end and the other applied. A shaping that drops, duplicates,
+		// reorders or corrupts packets gets the segmenting hop in front of the node end, set before the
+		// join, which goes through it when it is there.
+		prev := prevLinks[int(link.LinkUID)]
 		shaping := peerLinkShaping(peerTopo, link.LinkUID)
-		var segErr error
-		if shaping.Validate() == nil {
-			segErr = wireutil.SetSegmenter(end.Host, shaping.PerPacket())
+		shapingErr := shaping.Validate()
+		if shapingErr != nil {
+			shaping = lastShaping(end.Host, prev.PeerShaping)
 		}
+		lineRate := peerLinkLineRate(peerTopo, link.LinkUID)
+		lineRateErr := wireutil.ValidateLineRate(lineRate)
+		if lineRateErr != nil {
+			lineRate = lastLineRate(end.Host, prev.PeerLineRate)
+		}
+		segErr := wireutil.SetSegmenter(end.Host, shaping.PerPacket())
 		j, err := m.joinLink(link, srcIP, netNS, end.Host, peerTopo)
 		if err != nil {
 			fail("failed to join "+link.PeerPodName+" to", err)
 			continue
 		}
 		joins[i] = j
-		shapeErr := wireutil.ShapeHostEnd(end.Host, shaping)
-		st.PeerShaping = carriedShaping(end.Host, shaping, shapeErr, prevLinks[int(link.LinkUID)].PeerShaping)
-		if shapeErr == nil && segErr != nil {
-			shapeErr = fmt.Errorf("loss, duplication, reordering and corruption act on whole frames: %w", segErr)
+		if applyErr := wireutil.ShapeHostEnd(end.Host, lineRate, shaping, mtu); applyErr != nil {
+			// Nothing new reached the node end: the status keeps what it still carries.
+			shaping, lineRate = lastShaping(end.Host, prev.PeerShaping), lastLineRate(end.Host, prev.PeerLineRate)
+			shapingErr = errors.Join(shapingErr, applyErr)
 		}
-		if shapeErr != nil {
-			mnetdLogger.Errorf("ReconcilePodLinks: failed to shape %s of pod %s: %v", link.LocalIntf, topo.GetName(), shapeErr)
-			st.Error = fmt.Sprintf("shaping from %s: %v", link.PeerPodName, shapeErr)
-			errs = append(errs, fmt.Errorf("shaping of %s, from %s: %w", link.LocalIntf, link.PeerPodName, shapeErr))
+		st.PeerShaping, st.PeerLineRate = apiShaping(shaping), lineRate
+		if segErr != nil {
+			shapingErr = errors.Join(shapingErr, fmt.Errorf("loss, duplication, reordering and corruption act on whole frames: %w", segErr))
+		}
+		for _, e := range []struct {
+			what string
+			err  error
+		}{{"shaping", shapingErr}, {"line rate", lineRateErr}} {
+			if e.err == nil {
+				continue
+			}
+			mnetdLogger.Errorf("ReconcilePodLinks: failed to apply the %s of %s of pod %s: %v", e.what, link.LocalIntf, topo.GetName(), e.err)
+			if st.Error != "" {
+				st.Error += "; "
+			}
+			st.Error += fmt.Sprintf("%s from %s: %v", e.what, link.PeerPodName, e.err)
+			errs = append(errs, fmt.Errorf("%s of %s, from %s: %w", e.what, link.LocalIntf, link.PeerPodName, e.err))
 		}
 	}
 	fillLinkStates(netNS, res.links, joins)
@@ -346,17 +369,30 @@ func peerLinkShaping(peerTopo *unstructured.Unstructured, uid int64) *wireutil.S
 	return nil
 }
 
-// carriedShaping is what the status says the node end hostEnd carries of its peer's shaping: the
-// declaration, once applied; after a failure, the one the status held when the node end still
-// carries it, which is the last valid one, and none when it does not, as on a node end made again.
-func carriedShaping(hostEnd string, declared *wireutil.Shaping, applyErr error, prev *v1beta1.Shaping) *v1beta1.Shaping {
-	if applyErr == nil {
-		return apiShaping(declared)
+// peerLinkLineRate returns the line rate the peer's Topology declares for what it sends on link uid.
+func peerLinkLineRate(peerTopo *unstructured.Unstructured, uid int64) string {
+	if l, ok := findPodLink(peerTopo, uid); ok {
+		return l.LineRate
 	}
+	return ""
+}
+
+// lastShaping is the shaping the node end hostEnd keeps when a new one cannot be applied: the one the
+// status held, which is the last valid one, when the node end still carries it, and none when it does
+// not, as on a node end made again.
+func lastShaping(hostEnd string, prev *v1beta1.Shaping) *wireutil.Shaping {
 	if prev != nil && wireutil.HostEndShapedWith(hostEnd, wireShaping(prev)) {
-		return prev.DeepCopy()
+		return wireShaping(prev)
 	}
 	return nil
+}
+
+// lastLineRate is lastShaping for the line rate.
+func lastLineRate(hostEnd, prev string) string {
+	if prev != "" && wireutil.HostEndCarriesLineRate(hostEnd, prev) {
+		return prev
+	}
+	return ""
 }
 
 // apiShaping is s in the Topology's terms, field for field as the link declares it.

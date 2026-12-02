@@ -4,7 +4,13 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Added
+
+- `line_rate` on a link end, the speed of its cable for the traffic it sends, with tc's units: a tbf at the root of the peer's node end with the `shaping` as its child, so the lower rate wins and either one changes without the other; without a shaping its queue holds 100 ms of the rate and at least 16 frames. The receiving end's row says it carries it in `peer_line_rate`, an uplink's in its `line_rate`, and an invalid one keeps the last valid one; the CRD is applied again with the image, or both fields are pruned. A node end without a line rate keeps its tree as it was.
+
 ### Fixed
+
+- A netem shaping changed so that it drops its `rate`, reordering, corruption or correlations now loses them: the kernel kept what a change in place left out, as a dropped rate, so such a netem comes in fresh.
 
 - The text of the Apache License 2.0, which covers the parts ported from KNE's meshnet and the original's files with a Google header, is in `LICENSE-APACHE`, and a `NOTICE` says where each part of the fork comes from; every file with code from KNE says so in a comment, and the ones with a Google header say that the fork changed them; the image carries both files next to `LICENSE`.
 - The `meshnet` binary run by hand presents itself as `CNI plugin meshnet`, without the original's `v0.3.0`.

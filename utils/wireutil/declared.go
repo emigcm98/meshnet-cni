@@ -41,8 +41,10 @@ type Declared struct {
 	MTU        int   // the link's, already settled between both ends
 	TxQLen     int   // the link's, or LINK_TXQUEUELEN
 	Offloads   *bool // the tx offloads on or off, nil for the kernel's
-	// Shaping of what the interface sends, for an uplink, which has no node end to carry it.
-	Shaping *Shaping
+	// Shaping of what the interface sends, for an uplink, which has no node end to carry it, and the
+	// line rate under it.
+	Shaping  *Shaping
+	LineRate string
 	// uplink puts the shaping on the interface itself, and never puts back the kernel's offloads,
 	// which for a macvlan depend on its parent.
 	uplink bool
@@ -65,7 +67,7 @@ func NewDeclared(cfg PodLinkConfig, mtu int) Declared {
 // NewUplinkDeclared settles what cfg declares of an uplink: what it does not declare, its MTU, queue
 // length and offloads, stays the kernel's.
 func NewUplinkDeclared(cfg PodLinkConfig) Declared {
-	d := Declared{MAC: cfg.MAC, DefaultMAC: cfg.DefaultMAC, MTU: cfg.MTU, TxQLen: cfg.TxQLen, Offloads: cfg.Offloads, Shaping: cfg.Shaping, uplink: true}
+	d := Declared{MAC: cfg.MAC, DefaultMAC: cfg.DefaultMAC, MTU: cfg.MTU, TxQLen: cfg.TxQLen, Offloads: cfg.Offloads, Shaping: cfg.Shaping, LineRate: cfg.LineRate, uplink: true}
 	if cfg.LocalIP != "" {
 		d.Addresses = append(d.Addresses, cfg.LocalIP)
 	}
@@ -98,8 +100,17 @@ func (d Declared) Digests() Digests {
 		propMTU:       digest(strconv.Itoa(d.MTU)),
 		propTxQLen:    digest(strconv.Itoa(d.TxQLen)),
 		propOffloads:  digest(offloadsString(d.Offloads)),
-		propShaping:   digest(d.Shaping.String()),
+		propShaping:   digest(shapingString(d.LineRate, d.Shaping)),
 	}
+}
+
+// shapingString is the shaping s over the line rate lineRate, as the shaping alone without one, so an
+// uplink without a line rate keeps the digest it had before line rates existed.
+func shapingString(lineRate string, s *Shaping) string {
+	if lineRate == "" {
+		return s.String()
+	}
+	return s.String() + " line_rate=" + lineRate
 }
 
 // offloadsString is empty for the kernel's offloads, the digest of a property never declared.
@@ -230,7 +241,11 @@ func applyDeclared(l netlink.Link, d Declared, prev, cur Digests) error {
 		}
 	}
 	if apply(propShaping) && d.uplink {
-		if err := setRootShaping(l, d.Shaping); err != nil {
+		mtu := d.MTU
+		if mtu <= 0 {
+			mtu = l.Attrs().MTU
+		}
+		if err := setShaping(l, d.LineRate, d.Shaping, mtu); err != nil {
 			return fmt.Errorf("shaping: %w", err)
 		}
 	}

@@ -124,6 +124,11 @@ mac: wait-for-meshnet
 remade: wait-for-meshnet
 	tests/remade.sh
 
+.PHONY: linerate
+## Check the line rate of links: on one node and across nodes, under the shaping, each changed live without the other, kept across a recreation
+linerate: wait-for-meshnet
+	tests/linerate.sh
+
 wait-for-meshnet:
 	kubectl wait --for condition=Ready pod -l name=meshnet -n meshnet   
 	sleep 5

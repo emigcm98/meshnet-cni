@@ -81,7 +81,7 @@ func TestShapeHostEnd(t *testing.T) {
 	}
 
 	delay := &wireutil.Shaping{Delay: "100ms"}
-	if err := wireutil.ShapeHostEnd(b.Host, delay); err != nil {
+	if err := wireutil.ShapeHostEnd(b.Host, "", delay, 1500); err != nil {
 		t.Fatalf("ShapeHostEnd(netem): %v", err)
 	}
 	want, _ := delay.BuildQdisc(0)
@@ -96,16 +96,33 @@ func TestShapeHostEnd(t *testing.T) {
 		t.Errorf("the other direction got shaped too")
 	}
 	// The same shaping again is a no-op, a new one replaces it in place.
-	if err := wireutil.ShapeHostEnd(b.Host, delay); err != nil {
+	if err := wireutil.ShapeHostEnd(b.Host, "", delay, 1500); err != nil {
 		t.Fatalf("ShapeHostEnd(the same): %v", err)
 	}
-	if err := wireutil.ShapeHostEnd(b.Host, &wireutil.Shaping{Qdisc: "tbf", Rate: "1mbit"}); err != nil {
+	if err := wireutil.ShapeHostEnd(b.Host, "", &wireutil.Shaping{Qdisc: "tbf", Rate: "1mbit"}, 1500); err != nil {
 		t.Fatalf("ShapeHostEnd(tbf): %v", err)
 	}
 	if q := rootQdisc(t, b.Host); q == nil || q.Type() != "tbf" {
 		t.Fatalf("node end %s has %+v, want a tbf", b.Host, q)
 	}
-	if err := wireutil.ShapeHostEnd(b.Host, nil); err != nil {
+	// What a netem drops from one change to the next goes: the kernel keeps a rate or a reordering that
+	// a change in place leaves out.
+	for _, step := range []struct{ from, to *wireutil.Shaping }{
+		{&wireutil.Shaping{Rate: "1mbit"}, &wireutil.Shaping{Delay: "10ms"}},
+		{&wireutil.Shaping{Delay: "10ms", Reorder: "25%"}, &wireutil.Shaping{Delay: "10ms"}},
+		{&wireutil.Shaping{Delay: "10ms", Corrupt: "1%", Jitter: "1ms", DelayCorrelation: "50%"}, &wireutil.Shaping{Delay: "10ms"}},
+	} {
+		for _, s := range []*wireutil.Shaping{step.from, step.to} {
+			if err := wireutil.ShapeHostEnd(b.Host, "", s, 1500); err != nil {
+				t.Fatalf("ShapeHostEnd(%+v): %v", s, err)
+			}
+		}
+		q, ok := rootQdisc(t, b.Host).(*netlink.Netem)
+		if !ok || q.Rate64 != 0 || q.ReorderProb != 0 || q.CorruptProb != 0 || q.DelayCorr != 0 {
+			t.Errorf("from %+v to %+v the node end has %+v", step.from, step.to, rootQdisc(t, b.Host))
+		}
+	}
+	if err := wireutil.ShapeHostEnd(b.Host, "", nil, 1500); err != nil {
 		t.Fatalf("ShapeHostEnd(nil): %v", err)
 	}
 	if q := rootQdisc(t, b.Host); q != nil {

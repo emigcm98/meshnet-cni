@@ -2,7 +2,6 @@ package meshnet
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -877,17 +876,154 @@ func TestReconcileShaping(t *testing.T) {
 	}
 }
 
+// lineRateOn reads the line rate on the node end name: the rate of its cable in bytes per second and the
+// kind of the qdisc under it, 0 and "" without a cable.
+func lineRateOn(t *testing.T, name string) (uint64, string) {
+	t.Helper()
+	l, err := netlink.LinkByName(name)
+	if err != nil {
+		t.Fatalf("node end %s: %v", name, err)
+	}
+	qdiscs, err := netlink.QdiscList(l)
+	if err != nil {
+		t.Fatalf("qdiscs of %s: %v", name, err)
+	}
+	var rate uint64
+	child := ""
+	for _, q := range qdiscs {
+		if tbf, ok := q.(*netlink.Tbf); ok && q.Attrs().Parent == netlink.HANDLE_ROOT && q.Attrs().Handle == netlink.MakeHandle(2, 0) {
+			rate = tbf.Rate
+		}
+		if q.Attrs().Parent == netlink.MakeHandle(2, 1) {
+			child = q.Type()
+		}
+	}
+	return rate, child
+}
+
+// wantPeerLineRate checks the peer_line_rate of link uid in the status of name.
+func (m *Meshnet) wantPeerLineRate(t *testing.T, name string, uid int, want string) {
+	t.Helper()
+	if got := m.statusLinks(t, name)[uid].PeerLineRate; got != want {
+		t.Errorf("peer_line_rate of link %d in %s: %q, want %q", uid, name, got, want)
+	}
+}
+
+// The line rate a peer declares lands under its shaping on the node end of the other side, on one node
+// and across nodes, each of the two on its own: the status says which the node end carries, the shaping
+// changes over the cable, loss still goes through the segmenting hop, and an invalid declaration of one
+// keeps its last valid one while the other changes.
+func TestReconcileLineRate(t *testing.T) {
+	if os.Getuid() != 0 {
+		t.Skip("Test requires root privileges. Run test with sudo")
+	}
+	InitLogger()
+	dummy(t, "vteptest4")
+	nsA, nsB := newNS(t), newNS(t)
+	defer nsA.Close()
+	defer nsB.Close()
+	link := func(uid int64, peer, local, peerIntf, ip string, extra map[string]interface{}) map[string]interface{} {
+		l := map[string]interface{}{"uid": uid, "peer_pod": peer, "local_intf": local, "peer_intf": peerIntf, "local_ip": ip}
+		for k, v := range extra {
+			l[k] = v
+		}
+		return l
+	}
+	c := topologyWithLinks("c", "10.0.0.2", "/var/run/netns/elsewhere",
+		link(48, "a", "eth1", "eth2", "10.48.0.3/30", map[string]interface{}{"line_rate": "10mbit"}))
+	topos := func(b map[string]interface{}) []*unstructured.Unstructured {
+		return []*unstructured.Unstructured{
+			topologyWithLinks("a", "10.0.0.1", nsA.Path(), link(47, "b", "eth1", "eth1", "10.47.0.1/30", nil), link(48, "c", "eth2", "eth1", "10.48.0.1/30", nil)),
+			topologyWithLinks("b", "10.0.0.1", nsB.Path(), link(47, "a", "eth1", "eth1", "10.47.0.2/30", b)),
+		}
+	}
+	cable := map[string]interface{}{"line_rate": "100mbit"}
+	m := newTestMeshnet(t, append(topos(cable), c)...)
+	m.nodeIntf = "vteptest4"
+	m.mustReconcile(t, topos(cable)...)
+	hostA47, hostB47 := wireutil.HostEndName("default", "a", 47), wireutil.HostEndName("default", "b", 47)
+	hostA48 := wireutil.HostEndName("default", "a", 48)
+	t.Cleanup(func() { _ = wireutil.RemoveSegmenter(hostA47) })
+	if rate, child := lineRateOn(t, hostA47); rate != 100_000_000/8 || child != "" {
+		t.Errorf("what b sends towards a: a cable of %d bytes/s over %q, want 100mbit over its own queue", rate, child)
+	}
+	if rate, _ := lineRateOn(t, hostA48); rate != 10_000_000/8 {
+		t.Errorf("what c sends from another node: a cable of %d bytes/s, want 10mbit", rate)
+	}
+	if got := rootQdiscType(t, hostB47); got != "" {
+		t.Errorf("b's node end got %q, but a declares nothing for what it sends", got)
+	}
+	m.wantPeerLineRate(t, "a", 47, "100mbit")
+	m.wantPeerLineRate(t, "a", 48, "10mbit")
+	m.wantPeerLineRate(t, "b", 47, "")
+
+	// A shaping goes over the cable and the status says both; loss goes through the segmenting hop.
+	m.mustReconcile(t, topos(map[string]interface{}{"line_rate": "100mbit", "shaping": map[string]interface{}{"loss": "1%"}})...)
+	if rate, child := lineRateOn(t, hostA47); rate != 100_000_000/8 || child != "netem" {
+		t.Errorf("a loss over the cable: %d bytes/s over %q, want 100mbit over a netem", rate, child)
+	}
+	if got := redirectTarget(t, hostB47); got != wireutil.SegmenterName(hostA47) {
+		t.Errorf("loss over a cable: %s redirects into %q, want the segmenting hop of %s", hostB47, got, hostA47)
+	}
+	if !udpReaches(t, nsB, nsA, "10.47.0.1") {
+		t.Errorf("b does not reach a through the hop and the cable")
+	}
+	m.wantPeerShaping(t, "a", 47, &v1beta1.Shaping{Loss: "1%"})
+	m.wantPeerLineRate(t, "a", 47, "100mbit")
+
+	// An invalid line rate keeps the last valid one and says why, and the shaping changes all the same.
+	bad := topos(map[string]interface{}{"line_rate": "1bit", "shaping": map[string]interface{}{"delay": "30ms"}})
+	m.topoCache.Put(bad[1])
+	m.putAPI(t, bad[1])
+	err := m.ReconcilePodLinks(context.Background(), m.apiTopology(t, "a"))
+	if err == nil || !strings.Contains(err.Error(), "line rate") {
+		t.Errorf("an invalid line rate reconciled with %v, want its error", err)
+	}
+	if rate, child := lineRateOn(t, hostA47); rate != 100_000_000/8 || child != "netem" {
+		t.Errorf("an invalid line rate left %d bytes/s over %q, want the last valid 100mbit under the new netem", rate, child)
+	}
+	m.wantPeerLineRate(t, "a", 47, "100mbit")
+	m.wantPeerShaping(t, "a", 47, &v1beta1.Shaping{Delay: "30ms"})
+	if s := m.statusLinks(t, "a")[47]; !strings.Contains(s.Error, "line rate from b") {
+		t.Errorf("link 47 of a, with b's line rate invalid: error %q", s.Error)
+	}
+
+	// An invalid shaping keeps its last valid one, and the line rate changes all the same.
+	bad = topos(map[string]interface{}{"line_rate": "10mbit", "shaping": map[string]interface{}{"jitter": "5ms"}})
+	m.topoCache.Put(bad[1])
+	m.putAPI(t, bad[1])
+	if err := m.ReconcilePodLinks(context.Background(), m.apiTopology(t, "a")); err == nil || !strings.Contains(err.Error(), "a jitter needs a delay") {
+		t.Errorf("an invalid shaping reconciled with %v, want its error", err)
+	}
+	if rate, child := lineRateOn(t, hostA47); rate != 10_000_000/8 || child != "netem" {
+		t.Errorf("an invalid shaping left %d bytes/s over %q, want 10mbit under the last valid netem", rate, child)
+	}
+	m.wantPeerLineRate(t, "a", 47, "10mbit")
+	m.wantPeerShaping(t, "a", 47, &v1beta1.Shaping{Delay: "30ms"})
+
+	// The cable off leaves the shaping at the root, as without line rates; both off, nothing.
+	m.mustReconcile(t, topos(map[string]interface{}{"shaping": map[string]interface{}{"delay": "30ms"}})...)
+	if rate, _ := lineRateOn(t, hostA47); rate != 0 || rootQdiscType(t, hostA47) != "netem" {
+		t.Errorf("the cable off: %d bytes/s, root %q, want the netem alone", rate, rootQdiscType(t, hostA47))
+	}
+	m.wantPeerLineRate(t, "a", 47, "")
+	m.mustReconcile(t, topos(nil)...)
+	if got := rootQdiscType(t, hostA47); got != "" {
+		t.Errorf("a's node end keeps %q with nothing declared", got)
+	}
+	m.wantPeerShaping(t, "a", 47, nil)
+}
+
 // After a failure the status keeps what the node end still carries, and nothing when it is gone.
-func TestCarriedShaping(t *testing.T) {
-	declared := &wireutil.Shaping{Delay: "20ms", Limit: 500}
-	if got := carriedShaping("mn-none", declared, nil, nil); got == nil || *got != (v1beta1.Shaping{Delay: "20ms", Limit: 500}) {
-		t.Errorf("applied: %+v, want the declaration", got)
+func TestLastCarried(t *testing.T) {
+	if got := lastShaping("mn-none", &v1beta1.Shaping{Delay: "5ms"}); got != nil {
+		t.Errorf("a node end that is not there kept the shaping %+v", got)
 	}
-	if got := carriedShaping("mn-none", nil, nil, &v1beta1.Shaping{Delay: "5ms"}); got != nil {
-		t.Errorf("dropped: %+v, want none", got)
+	if got := lastShaping("mn-none", nil); got != nil {
+		t.Errorf("no shaping before: %+v, want none", got)
 	}
-	if got := carriedShaping("mn-none", declared, errors.New("invalid"), &v1beta1.Shaping{Delay: "5ms"}); got != nil {
-		t.Errorf("a failure on a node end that is not there kept %+v", got)
+	if got := lastLineRate("mn-none", "10mbit"); got != "" {
+		t.Errorf("a node end that is not there kept the line rate %q", got)
 	}
 }
 
