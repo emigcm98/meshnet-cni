@@ -64,6 +64,10 @@ spec:
                     unplugged:
                       description: '(Optional) The cable pulled: both ends lose carrier and keep their configuration; either end declaring it unplugs the link'
                       type: boolean
+                    line_rate:
+                      description: '(Optional) The speed of the cable for the traffic the local end sends, with tc units as 100mbit; applied under the shaping, so the lower rate of the two wins'
+                      type: string
+                      pattern: '^[0-9]+(\.[0-9]+)?([kmgt]i?)?(bit|bps)$'
                     shaping:
                       description: '(Optional) Shaping of the traffic the local end sends, a netem or a tbf with tc units'
                       type: object
@@ -219,6 +223,12 @@ spec:
                           type: string
                         latency:
                           type: string
+                    peer_line_rate:
+                      description: 'The line rate the peer declares for what it sends, as it declares it, once the node end of this side carries it; an invalid declaration leaves the last valid one'
+                      type: string
+                    line_rate:
+                      description: 'An uplink: its own line rate, as it declares it, once its interface carries it'
+                      type: string
                     shaping:
                       description: 'An uplink: its own shaping, as it declares it, once its interface carries it'
                       type: object

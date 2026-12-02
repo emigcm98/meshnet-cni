@@ -233,8 +233,34 @@ func (s *Shaping) BuildQdisc(linkIndex int) (netlink.Qdisc, error) {
 	}
 }
 
-// shapingAliasPrefix starts the alias of a node end, which carries the digest of its shaping.
+// shapingAliasPrefix starts the alias of a node end, which carries the digest of its shaping and,
+// when it has one, its line rate.
 const shapingAliasPrefix = "meshnet-shaping/"
+
+// shapingAlias is the alias of a node end that carries the line rate lineRate and the shaping s for
+// frames of MTU mtu; one without a line rate keeps the alias it had before line rates existed.
+func shapingAlias(lineRate string, s *Shaping, mtu int) string {
+	a := shapingAliasPrefix + digest(s.String())
+	if lineRate != "" {
+		a += fmt.Sprintf(" line_rate=%s mtu=%d", lineRate, mtu)
+	}
+	return a
+}
+
+// carriedOf reads from the alias of a node end the digest of its shaping and its line rate.
+func carriedOf(alias string) (shaping, lineRate string, ok bool) {
+	rest, found := strings.CutPrefix(alias, shapingAliasPrefix)
+	fields := strings.Fields(rest)
+	if !found || len(fields) == 0 {
+		return "", "", false
+	}
+	for _, f := range fields[1:] {
+		if v, found := strings.CutPrefix(f, "line_rate="); found {
+			lineRate = v
+		}
+	}
+	return fields[0], lineRate, true
+}
 
 // rootQdiscIs says whether the root qdisc of l is of kind.
 func rootQdiscIs(l netlink.Link, kind string) bool {
@@ -256,9 +282,23 @@ func rootQdisc(l netlink.Link) (netlink.Qdisc, error) {
 	return nil, nil
 }
 
+// staleNetem says whether changing the netem cur into want in place would keep part of cur: the
+// kernel keeps a rate, a reordering, a corruption or correlations that a change leaves out, and the
+// netlink library leaves each of them out when it is zero.
+func staleNetem(cur, want netlink.Qdisc) bool {
+	c, ok := cur.(*netlink.Netem)
+	w, ok2 := want.(*netlink.Netem)
+	if !ok || !ok2 {
+		return false
+	}
+	return (c.Rate64 > 0 && w.Rate64 == 0) || (c.ReorderProb > 0 && w.ReorderProb == 0) || (c.CorruptProb > 0 && w.CorruptProb == 0) ||
+		((c.DelayCorr > 0 || c.LossCorr > 0 || c.DuplicateCorr > 0) && w.DelayCorr == 0 && w.LossCorr == 0 && w.DuplicateCorr == 0)
+}
+
 // setRootShaping puts s as the root qdisc of l, or takes a netem or tbf off when s is nil. A qdisc
 // of the same kind is changed in place, keeping its queue; one of another kind goes first, since
-// the kernel does not replace a qdisc with one of another kind under the same handle.
+// the kernel does not replace a qdisc with one of another kind under the same handle, and so does a
+// netem that a change in place would leave with part of the old one.
 func setRootShaping(l netlink.Link, s *Shaping) error {
 	cur, err := rootQdisc(l)
 	if err != nil {
@@ -274,7 +314,7 @@ func setRootShaping(l netlink.Link, s *Shaping) error {
 	if err != nil {
 		return err
 	}
-	if cur != nil && (cur.Type() != q.Type() || cur.Attrs().Handle != q.Attrs().Handle) {
+	if cur != nil && (cur.Type() != q.Type() || cur.Attrs().Handle != q.Attrs().Handle || staleNetem(cur, q)) {
 		if err := netlink.QdiscDel(cur); err != nil {
 			return fmt.Errorf("failed to remove %s: %w", cur.Type(), err)
 		}
@@ -286,30 +326,50 @@ func setRootShaping(l netlink.Link, s *Shaping) error {
 }
 
 // ShapeHostEnd shapes the traffic that leaves the node end name towards its pod, the direction its
-// peer declares, or takes the shaping off when s is nil. The node end is the daemon's, so it is put
-// back on every pass; the digest in its alias saves the work when nothing moved.
-func ShapeHostEnd(name string, s *Shaping) error {
+// peer declares: the line rate lineRate ("" for none) and over it the shaping s (nil for none), for
+// frames of the link's MTU mtu. The node end is the daemon's, so it is put back on every pass; the
+// alias saves the work when nothing moved.
+func ShapeHostEnd(name, lineRate string, s *Shaping, mtu int) error {
 	l, err := netlink.LinkByName(name)
 	if err != nil {
 		return err
 	}
-	want := shapingAliasPrefix + digest(s.String())
-	if l.Attrs().Alias == want && (s == nil || rootQdiscIs(l, qdiscKind(s))) {
+	// A node end that carries nothing is told by its alias alone, as most are: listing the qdiscs of
+	// one dumps those of the whole node.
+	want := shapingAlias(lineRate, s, mtu)
+	if l.Attrs().Alias == want && ((lineRate == "" && s == nil) || treeIs(l, lineRate, s)) {
 		return nil
 	}
-	if err := setRootShaping(l, s); err != nil {
+	if err := setShaping(l, lineRate, s, mtu); err != nil {
 		return fmt.Errorf("node end %s: %w", name, err)
 	}
 	return netlink.LinkSetAlias(l, want)
 }
 
-// HostEndShapedWith says whether the node end name carries s, as ShapeHostEnd left it.
+// HostEndShapedWith says whether the node end name carries the shaping s, as ShapeHostEnd left it,
+// with whatever line rate.
 func HostEndShapedWith(name string, s *Shaping) bool {
 	l, err := netlink.LinkByName(name)
 	if err != nil {
 		return false
 	}
-	return l.Attrs().Alias == shapingAliasPrefix+digest(s.String()) && (s == nil || rootQdiscIs(l, qdiscKind(s)))
+	d, lineRate, ok := carriedOf(l.Attrs().Alias)
+	return ok && d == digest(s.String()) && treeIs(l, lineRate, s)
+}
+
+// HostEndCarriesLineRate says whether the node end name carries the line rate lineRate, as
+// ShapeHostEnd left it.
+func HostEndCarriesLineRate(name, lineRate string) bool {
+	l, err := netlink.LinkByName(name)
+	if err != nil {
+		return false
+	}
+	_, carried, ok := carriedOf(l.Attrs().Alias)
+	if !ok || carried != lineRate {
+		return false
+	}
+	root, err := rootQdisc(l)
+	return err == nil && (lineRate == "") != isCable(root)
 }
 
 func qdiscKind(s *Shaping) string {

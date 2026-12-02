@@ -91,7 +91,7 @@ func TestSegmenter(t *testing.T) {
 			t.Fatalf("SetHostEndUp(%s): %v", h, err)
 		}
 	}
-	if err := wireutil.ShapeHostEnd(b.Host, &wireutil.Shaping{Loss: "5%"}); err != nil {
+	if err := wireutil.ShapeHostEnd(b.Host, "", &wireutil.Shaping{Loss: "5%"}, 1500); err != nil {
 		t.Fatalf("ShapeHostEnd: %v", err)
 	}
 	if err := wireutil.JoinHostEnds(a.Host, b.Host); err != nil {
@@ -132,7 +132,7 @@ func TestSegmenter(t *testing.T) {
 	if wireutil.HostLinkExists(wireutil.SegmenterName(b.Host)) {
 		t.Fatalf("the hop of %s is still there", b.Host)
 	}
-	if err := wireutil.ShapeHostEnd(b.Host, nil); err != nil {
+	if err := wireutil.ShapeHostEnd(b.Host, "", nil, 1500); err != nil {
 		t.Fatalf("ShapeHostEnd(nil): %v", err)
 	}
 	if err := wireutil.JoinHostEnds(a.Host, b.Host); err != nil {

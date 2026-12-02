@@ -68,6 +68,11 @@ type LinkStatus struct {
 	PeerShaping *Shaping `json:"peer_shaping,omitempty"`
 	// Shaping is an uplink's own, as it declares it, once its interface carries it.
 	Shaping *Shaping `json:"shaping,omitempty"`
+	// PeerLineRate is the line rate the peer declares for what it sends on this link, as it declares
+	// it, once the node end of this side carries it; an invalid declaration leaves the last valid one.
+	PeerLineRate string `json:"peer_line_rate,omitempty"`
+	// LineRate is an uplink's own, as it declares it, once its interface carries it.
+	LineRate string `json:"line_rate,omitempty"`
 	// Remakes is how many times the daemon made this end again while the pod ran, as when the
 	// interface was deleted inside the pod; absent for the end the pod started with. The rows go
 	// with the pod's sandbox, so it starts again with each.
@@ -104,6 +109,9 @@ type Link struct {
 	Unplugged bool `json:"unplugged,omitempty"`
 	// Shaping of the traffic the local end sends, applied on the way to the peer.
 	Shaping *Shaping `json:"shaping,omitempty"`
+	// LineRate is the speed of the cable for the traffic the local end sends, with tc's units, as
+	// 100mbit: applied on the way to the peer under the shaping, so the lower rate of the two wins.
+	LineRate string `json:"line_rate,omitempty"`
 }
 
 // Shaping is a netem (the default) or a tbf for one direction of a link, with tc's units: times as
