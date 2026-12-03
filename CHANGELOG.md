@@ -18,8 +18,8 @@ All notable changes to this project are documented in this file. The format foll
 
 - The plugin's DEL succeeds when it cannot mark the pod dead: a DEL that failed stopped the chain before the IPAM plugin, and containerd took an error that said "not found" as done, so the pod's address stayed reserved; the stock Meshnet did it to pods deleted with their namespace, and the fork still could when the API server did not answer. The plugin's log says the error of a failed call, where it said `<nil>`.
 - A netem shaping changed so that it drops its `rate`, reordering, corruption or correlations now loses them: the kernel kept what a change in place left out, as a dropped rate, so such a netem comes in fresh.
-
 - The text of the Apache License 2.0, which covers the parts ported from KNE's meshnet and the original's files with a Google header, is in `LICENSE-APACHE`, and a `NOTICE` says where each part of the fork comes from; every file with code from KNE says so in a comment, and the ones with a Google header say that the fork changed them; the image carries both files next to `LICENSE`.
+- `utils/wireutil/netem.go`, whose netem request is adapted from the netlink library's (Apache 2.0), says so, and `NOTICE` names it with the library's copyright.
 - The `meshnet` binary run by hand presents itself as `CNI plugin meshnet`, without the original's `v0.3.0`.
 
 ## [1.0.0] - 2026-12-01
