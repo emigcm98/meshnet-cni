@@ -54,8 +54,8 @@ func TestBuildQdisc(t *testing.T) {
 	if err != nil {
 		t.Fatalf("netem: %v", err)
 	}
-	n, ok := q.(*netlink.Netem)
-	if !ok || n.Attrs().LinkIndex != 7 || n.Attrs().Parent != netlink.HANDLE_ROOT || n.Limit != 500 || n.Rate64 != 1250000 || n.Loss == 0 || n.Latency == 0 || n.Jitter == 0 {
+	n := asNetem(q)
+	if n == nil || n.Attrs().LinkIndex != 7 || n.Attrs().Parent != netlink.HANDLE_ROOT || n.Limit != 500 || n.Rate64 != 1250000 || n.Loss == 0 || n.Latency == 0 || n.Jitter == 0 {
 		t.Errorf("netem built as %+v", q)
 	}
 	q, err = (&Shaping{Qdisc: "tbf", Rate: "10mbit"}).BuildQdisc(7)
@@ -95,5 +95,24 @@ func TestShapingDigest(t *testing.T) {
 	}
 	if a.String() == (&Shaping{Delay: "20ms"}).String() {
 		t.Errorf("two delays digest the same")
+	}
+	// A shaping without what came after v1.0.0 keeps the canonical form, and with it the alias, it had.
+	if got := a.String(); got != "netem delay=10ms jitter= dcorr= loss= lcorr= dup= corrupt= reorder= rcorr= limit=0 rate= burst= latency=" {
+		t.Errorf("a v1.0.0 shaping's canonical form moved: %q", got)
+	}
+	forms := map[string]bool{a.String(): true}
+	for _, s := range []*Shaping{
+		{Delay: "10ms", Distribution: "normal"},
+		{Delay: "10ms", Distribution: "pareto"},
+		{Delay: "10ms", Gemodel: &Gemodel{P: "1%"}},
+		{Delay: "10ms", Gemodel: &Gemodel{P: "1%", R: "10%"}},
+		{Delay: "10ms", Slot: &Slot{MinDelay: "1ms"}},
+		{Delay: "10ms", Slot: &Slot{MinDelay: "1ms", Packets: 4}},
+		{Delay: "10ms", Slot: &Slot{MinDelay: "1ms", Bytes: 4}},
+	} {
+		if forms[s.String()] {
+			t.Errorf("%q digests as another shaping", s)
+		}
+		forms[s.String()] = true
 	}
 }

@@ -103,17 +103,26 @@ func parseShaping(rl map[string]interface{}) *wireutil.Shaping {
 	if !found || len(m) == 0 {
 		return nil
 	}
-	str := func(k string) string {
-		v, _, _ := unstructured.NestedString(m, k)
+	str := func(k ...string) string {
+		v, _, _ := unstructured.NestedString(m, k...)
 		return v
 	}
 	limit, _, _ := unstructured.NestedInt64(m, "limit")
-	return &wireutil.Shaping{
+	s := &wireutil.Shaping{
 		Qdisc: str("qdisc"), Delay: str("delay"), Jitter: str("jitter"), DelayCorrelation: str("delay_correlation"),
 		Loss: str("loss"), LossCorrelation: str("loss_correlation"), Duplicate: str("duplicate"), Corrupt: str("corrupt"),
 		Reorder: str("reorder"), ReorderCorrelation: str("reorder_correlation"), Limit: int(limit),
-		Rate: str("rate"), Burst: str("burst"), Latency: str("latency"),
+		Rate: str("rate"), Burst: str("burst"), Latency: str("latency"), Distribution: str("distribution"),
 	}
+	if _, found := m["gemodel"]; found {
+		s.Gemodel = &wireutil.Gemodel{P: str("gemodel", "p"), R: str("gemodel", "r"), OneMinusH: str("gemodel", "1-h"), OneMinusK: str("gemodel", "1-k")}
+	}
+	if _, found := m["slot"]; found {
+		packets, _, _ := unstructured.NestedInt64(m, "slot", "packets")
+		bytes, _, _ := unstructured.NestedInt64(m, "slot", "bytes")
+		s.Slot = &wireutil.Slot{MinDelay: str("slot", "min_delay"), MaxDelay: str("slot", "max_delay"), Packets: int(packets), Bytes: int(bytes)}
+	}
+	return s
 }
 
 // parsePodLinks extracts all links from spec.links in a Topology resource.
@@ -400,20 +409,34 @@ func apiShaping(s *wireutil.Shaping) *v1beta1.Shaping {
 	if s == nil {
 		return nil
 	}
-	return &v1beta1.Shaping{Qdisc: s.Qdisc, Delay: s.Delay, Jitter: s.Jitter, DelayCorrelation: s.DelayCorrelation,
+	a := &v1beta1.Shaping{Qdisc: s.Qdisc, Delay: s.Delay, Jitter: s.Jitter, DelayCorrelation: s.DelayCorrelation,
 		Loss: s.Loss, LossCorrelation: s.LossCorrelation, Duplicate: s.Duplicate, Corrupt: s.Corrupt,
 		Reorder: s.Reorder, ReorderCorrelation: s.ReorderCorrelation, Limit: s.Limit,
-		Rate: s.Rate, Burst: s.Burst, Latency: s.Latency}
+		Rate: s.Rate, Burst: s.Burst, Latency: s.Latency, Distribution: s.Distribution}
+	if g := s.Gemodel; g != nil {
+		a.Gemodel = &v1beta1.Gemodel{P: g.P, R: g.R, OneMinusH: g.OneMinusH, OneMinusK: g.OneMinusK}
+	}
+	if sl := s.Slot; sl != nil {
+		a.Slot = &v1beta1.Slot{MinDelay: sl.MinDelay, MaxDelay: sl.MaxDelay, Packets: sl.Packets, Bytes: sl.Bytes}
+	}
+	return a
 }
 
 func wireShaping(s *v1beta1.Shaping) *wireutil.Shaping {
 	if s == nil {
 		return nil
 	}
-	return &wireutil.Shaping{Qdisc: s.Qdisc, Delay: s.Delay, Jitter: s.Jitter, DelayCorrelation: s.DelayCorrelation,
+	w := &wireutil.Shaping{Qdisc: s.Qdisc, Delay: s.Delay, Jitter: s.Jitter, DelayCorrelation: s.DelayCorrelation,
 		Loss: s.Loss, LossCorrelation: s.LossCorrelation, Duplicate: s.Duplicate, Corrupt: s.Corrupt,
 		Reorder: s.Reorder, ReorderCorrelation: s.ReorderCorrelation, Limit: s.Limit,
-		Rate: s.Rate, Burst: s.Burst, Latency: s.Latency}
+		Rate: s.Rate, Burst: s.Burst, Latency: s.Latency, Distribution: s.Distribution}
+	if g := s.Gemodel; g != nil {
+		w.Gemodel = &wireutil.Gemodel{P: g.P, R: g.R, OneMinusH: g.OneMinusH, OneMinusK: g.OneMinusK}
+	}
+	if sl := s.Slot; sl != nil {
+		w.Slot = &wireutil.Slot{MinDelay: sl.MinDelay, MaxDelay: sl.MaxDelay, Packets: sl.Packets, Bytes: sl.Bytes}
+	}
+	return w
 }
 
 // peerLinkUnplugged says whether the peer's Topology unplugs link uid.
