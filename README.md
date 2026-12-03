@@ -1,5 +1,7 @@
 # KubeNDT Meshnet
 
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24797879.svg)](https://doi.org/10.5281/zenodo.24797879)
+
 **KubeNDT Meshnet** is the CNI plugin that wires the links of [KubeNDT](https://github.com/emigcm98/kubendt)'s network topologies in Kubernetes: point-to-point links between pods, a veth pair within a node and a VXLAN tunnel between nodes, and uplinks to external networks through macvlan. Every pod keeps its first interface from the cluster's primary CNI; meshnet chains itself after it and only adds interfaces to pods that have a `Topology` resource.
 
 It is a fork of the archived [networkop/meshnet-cni](https://github.com/networkop/meshnet-cni) (BSD 3-Clause, Michael Kashin), with pieces ported from the fork inside [openconfig/kne](https://github.com/openconfig/kne/tree/main/third_party/meshnet) (Apache 2.0), each attributed in its file and in `NOTICE`. On top of the original it rewires a link when a pod moves to another node, keeps a neighbour's interfaces while a pod is away, declares each interface's addresses, MAC, MTU, queue length and offloads, shapes each direction of a link with netem and a line rate, and publishes the state of every link in its `Topology`, as events and as metrics. The CNI binary, the NetworkAttachmentDefinition and the CRD keep their original names, so topologies written for the original work unchanged.
