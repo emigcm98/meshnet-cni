@@ -129,6 +129,11 @@ remade: wait-for-meshnet
 linerate: wait-for-meshnet
 	tests/linerate.sh
 
+.PHONY: netem
+## Check netem's distribution, gemodel and slot: changed live, under a line rate, across nodes, on an uplink, through restarts
+netem: wait-for-meshnet
+	tests/netem.sh
+
 wait-for-meshnet:
 	kubectl wait --for condition=Ready pod -l name=meshnet -n meshnet   
 	sleep 5

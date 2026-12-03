@@ -129,11 +129,36 @@ type Shaping struct {
 	Reorder            string `json:"reorder,omitempty"`
 	ReorderCorrelation string `json:"reorder_correlation,omitempty"`
 	Limit              int    `json:"limit,omitempty"`
+	// Distribution of the jitter, normal, pareto or paretonormal; uniform when absent. Needs a jitter.
+	Distribution string `json:"distribution,omitempty"`
+	// Gemodel is a Gilbert-Elliott loss, in place of loss and loss_correlation.
+	Gemodel *Gemodel `json:"gemodel,omitempty"`
+	// Slot releases packets in bursts at slots, as a radio's or Wi-Fi's MAC does.
+	Slot *Slot `json:"slot,omitempty"`
 	// Rate is netem's link rate, or tbf's rate, which tbf requires.
 	Rate string `json:"rate,omitempty"`
 	// tbf
 	Burst   string `json:"burst,omitempty"`
 	Latency string `json:"latency,omitempty"`
+}
+
+// Gemodel is tc's loss gemodel P [R [1-H [1-K]]], percentages as 1%: P is the chance to go from the good
+// state to the bad one, R back, 1-H the loss in the bad state and 1-K in the good one. Each but P needs
+// the one before it; absent, R is 100% less P, 1-H 100% and 1-K 0%, so P alone is a random loss of P.
+type Gemodel struct {
+	P         string `json:"p,omitempty"`
+	R         string `json:"r,omitempty"`
+	OneMinusH string `json:"1-h,omitempty"`
+	OneMinusK string `json:"1-k,omitempty"`
+}
+
+// Slot is tc's slot MIN_DELAY [MAX_DELAY] [packets N] [bytes N]: a slot opens every MinDelay to MaxDelay
+// (MinDelay when absent), at random between the two, and lets out up to Packets packets and Bytes bytes.
+type Slot struct {
+	MinDelay string `json:"min_delay,omitempty"`
+	MaxDelay string `json:"max_delay,omitempty"`
+	Packets  int    `json:"packets,omitempty"`
+	Bytes    int    `json:"bytes,omitempty"`
 }
 
 // +k8s:deepcopy-gen:interfaces=k8s.io/apimachinery/pkg/runtime.Object

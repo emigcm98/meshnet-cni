@@ -40,3 +40,4 @@ jobs:
       - run: make mac
       - run: make remade
       - run: make linerate
+      - run: make netem

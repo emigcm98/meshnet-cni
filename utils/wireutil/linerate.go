@@ -19,7 +19,23 @@ var (
 	// otherNetem takes the place of a netem under the cable that cannot change in place, since a tbf
 	// whose child is deleted drops everything and a new child has to come in under another handle.
 	otherNetem = netlink.MakeHandle(13, 0)
+	// A netem with a distribution has a pair of its own, as it has at the root.
+	tableNetem      = netlink.MakeHandle(14, 0)
+	otherTableNetem = netlink.MakeHandle(15, 0)
 )
+
+// childHandles are the two handles a shaping q takes under the cable: a netem that cannot change in
+// place comes in under the one its old one does not have, and a netem with a distribution has its own.
+func childHandles(q netlink.Qdisc) (uint32, uint32) {
+	if n, ok := q.(*netem); ok && n.table != nil {
+		return tableNetem, otherTableNetem
+	}
+	if q.Type() == "netem" {
+		return childHandle["netem"], otherNetem
+	}
+	h := childHandle[q.Type()]
+	return h, h
+}
 
 // The cable's bucket holds 1 ms of its rate, so from about a gigabit a 64 KB GSO frame goes whole and
 // below it the tbf cuts frames into segments; its queue, when no shaping holds one, 100 ms of the rate,
@@ -119,7 +135,8 @@ func setShaping(l netlink.Link, lineRate string, s *Shaping, mtu int) error {
 		if child, err = s.BuildQdisc(idx); err != nil {
 			return err
 		}
-		child.Attrs().Parent, child.Attrs().Handle = cableChild, childHandle[child.Type()]
+		child.Attrs().Parent = cableChild
+		child.Attrs().Handle, _ = childHandles(child)
 	}
 	cur, err := rootQdisc(l)
 	if err != nil {
@@ -153,20 +170,22 @@ func setShaping(l netlink.Link, lineRate string, s *Shaping, mtu int) error {
 		}
 		return nil
 	}
-	// A child of the same kind changes in place under its handle, unless it is a netem that would keep
-	// part of the old one, which comes in fresh under the other handle.
+	// A child of the same kind, and for a netem with or without a distribution as the new one, changes in
+	// place under its handle, unless it is a netem that would keep part of the old one, which comes in
+	// fresh under the other handle of its pair.
+	first, second := childHandles(child)
 	if cur, err := childOf(l); err != nil {
 		return err
-	} else if cur != nil && cur.Type() == child.Type() {
+	} else if cur != nil && cur.Type() == child.Type() && (cur.Attrs().Handle == first || cur.Attrs().Handle == second) {
 		child.Attrs().Handle = cur.Attrs().Handle
 		if staleNetem(cur, child) {
-			child.Attrs().Handle = childHandle["netem"]
-			if cur.Attrs().Handle == childHandle["netem"] {
-				child.Attrs().Handle = otherNetem
+			child.Attrs().Handle = first
+			if cur.Attrs().Handle == first {
+				child.Attrs().Handle = second
 			}
 		}
 	}
-	if err := netlink.QdiscReplace(child); err != nil {
+	if err := replaceQdisc(child); err != nil {
 		return fmt.Errorf("failed to set %s under the line rate: %w", child.Type(), err)
 	}
 	return nil

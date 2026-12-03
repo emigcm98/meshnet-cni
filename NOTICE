@@ -23,3 +23,5 @@ utils/wireutil/mtu.go
 utils/wireutil/mtu_test.go
 utils/wireutil/sys_tune.go
 utils/wireutil/veth.go (the link description and the offloads that offloads: false switches off)
+
+utils/wireutil/distributions.go makes the tables of netem's jitter distributions the way iproute2's netem/normal.c, netem/pareto.c and netem/paretonormal.c make tc's .dist files (https://git.kernel.org/pub/scm/network/iproute2/iproute2.git), which are in the public domain (NIST-PD, from NIST Net).

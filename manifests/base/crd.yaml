@@ -117,6 +117,51 @@ spec:
                           type: integer
                           minimum: 1
                           maximum: 1000000
+                        distribution:
+                          description: 'netem: distribution of the jitter, normal, pareto or paretonormal; uniform when absent; needs a jitter'
+                          type: string
+                        gemodel:
+                          description: 'netem: a Gilbert-Elliott loss, in place of loss and loss_correlation; tc loss gemodel p [r [1-h [1-k]]], each but p needing the one before it'
+                          type: object
+                          properties:
+                            p:
+                              description: 'The chance to go from the good state to the bad one, required'
+                              type: string
+                              pattern: '^[0-9]+(\.[0-9]+)?%?$'
+                            r:
+                              description: 'The chance to go back to the good state, 100% less p when absent'
+                              type: string
+                              pattern: '^[0-9]+(\.[0-9]+)?%?$'
+                            1-h:
+                              description: 'The loss in the bad state, 100% when absent'
+                              type: string
+                              pattern: '^[0-9]+(\.[0-9]+)?%?$'
+                            1-k:
+                              description: 'The loss in the good state, 0% when absent'
+                              type: string
+                              pattern: '^[0-9]+(\.[0-9]+)?%?$'
+                        slot:
+                          description: 'netem: packets let out in bursts at slots; tc slot min_delay [max_delay] [packets N] [bytes N]'
+                          type: object
+                          properties:
+                            min_delay:
+                              description: 'The shortest time between two slots, required'
+                              type: string
+                              pattern: '^[0-9]+(\.[0-9]+)?(us|usec|ms|msec|s|sec)$'
+                            max_delay:
+                              description: 'The longest time between two slots, at random from min_delay; min_delay when absent'
+                              type: string
+                              pattern: '^[0-9]+(\.[0-9]+)?(us|usec|ms|msec|s|sec)$'
+                            packets:
+                              description: 'The most packets a slot lets out, no cap when absent'
+                              type: integer
+                              minimum: 1
+                              maximum: 2147483647
+                            bytes:
+                              description: 'The most bytes a slot lets out, no cap when absent'
+                              type: integer
+                              minimum: 1
+                              maximum: 2147483647
                         rate:
                           description: 'netem: link rate; tbf: its rate, required; as 10mbit'
                           type: string
@@ -217,6 +262,30 @@ spec:
                           type: string
                         limit:
                           type: integer
+                        distribution:
+                          type: string
+                        gemodel:
+                          type: object
+                          properties:
+                            p:
+                              type: string
+                            r:
+                              type: string
+                            1-h:
+                              type: string
+                            1-k:
+                              type: string
+                        slot:
+                          type: object
+                          properties:
+                            min_delay:
+                              type: string
+                            max_delay:
+                              type: string
+                            packets:
+                              type: integer
+                            bytes:
+                              type: integer
                         rate:
                           type: string
                         burst:
@@ -255,6 +324,30 @@ spec:
                           type: string
                         limit:
                           type: integer
+                        distribution:
+                          type: string
+                        gemodel:
+                          type: object
+                          properties:
+                            p:
+                              type: string
+                            r:
+                              type: string
+                            1-h:
+                              type: string
+                            1-k:
+                              type: string
+                        slot:
+                          type: object
+                          properties:
+                            min_delay:
+                              type: string
+                            max_delay:
+                              type: string
+                            packets:
+                              type: integer
+                            bytes:
+                              type: integer
                         rate:
                           type: string
                         burst:

@@ -76,6 +76,7 @@ func TestShapeHostEnd(t *testing.T) {
 			t.Fatalf("SetHostEndUp(%s): %v", h, err)
 		}
 	}
+	settle(t, nsA, nsB, "10.56.0.2")
 	if took := connectTime(t, nsA, nsB, "10.56.0.2"); took > 50*time.Millisecond {
 		t.Fatalf("an unshaped connect took %v", took)
 	}
@@ -84,9 +85,9 @@ func TestShapeHostEnd(t *testing.T) {
 	if err := wireutil.ShapeHostEnd(b.Host, "", delay, 1500); err != nil {
 		t.Fatalf("ShapeHostEnd(netem): %v", err)
 	}
-	want, _ := delay.BuildQdisc(0)
+	want := netlink.NewNetem(netlink.QdiscAttrs{}, netlink.NetemQdiscAttrs{Latency: 100000})
 	got, ok := rootQdisc(t, b.Host).(*netlink.Netem)
-	if !ok || got.Latency != want.(*netlink.Netem).Latency {
+	if !ok || got.Latency != want.Latency {
 		t.Fatalf("node end %s has %+v, want a netem of 100ms", b.Host, rootQdisc(t, b.Host))
 	}
 	if took := connectTime(t, nsA, nsB, "10.56.0.2"); took < 100*time.Millisecond {

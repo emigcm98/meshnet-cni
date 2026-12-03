@@ -3,7 +3,9 @@ package wireutil
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -27,6 +29,20 @@ type Shaping struct {
 	Rate               string
 	Burst              string
 	Latency            string
+	Distribution       string
+	Gemodel            *Gemodel
+	Slot               *Slot
+}
+
+// Gemodel is netem's Gilbert-Elliott loss, tc's loss gemodel P [R [1-H [1-K]]], as it is declared.
+type Gemodel struct {
+	P, R, OneMinusH, OneMinusK string
+}
+
+// Slot is netem's slots, tc's slot MIN_DELAY [MAX_DELAY] [packets N] [bytes N], as it is declared.
+type Slot struct {
+	MinDelay, MaxDelay string
+	Packets, Bytes     int
 }
 
 // The defaults of a tbf, KubeNDT's: a 32kbit bucket and 50 ms of queue.
@@ -44,8 +60,19 @@ func (s *Shaping) String() string {
 	if q == "" {
 		q = "netem"
 	}
-	return fmt.Sprintf("%s delay=%s jitter=%s dcorr=%s loss=%s lcorr=%s dup=%s corrupt=%s reorder=%s rcorr=%s limit=%d rate=%s burst=%s latency=%s",
+	str := fmt.Sprintf("%s delay=%s jitter=%s dcorr=%s loss=%s lcorr=%s dup=%s corrupt=%s reorder=%s rcorr=%s limit=%d rate=%s burst=%s latency=%s",
 		q, s.Delay, s.Jitter, s.DelayCorrelation, s.Loss, s.LossCorrelation, s.Duplicate, s.Corrupt, s.Reorder, s.ReorderCorrelation, s.Limit, s.Rate, s.Burst, s.Latency)
+	// What came after v1.0.0 goes only when declared, so a shaping without it keeps its digest.
+	if s.Distribution != "" {
+		str += " dist=" + s.Distribution
+	}
+	if g := s.Gemodel; g != nil {
+		str += fmt.Sprintf(" gemodel=%s/%s/%s/%s", g.P, g.R, g.OneMinusH, g.OneMinusK)
+	}
+	if sl := s.Slot; sl != nil {
+		str += fmt.Sprintf(" slot=%s/%s/%d/%d", sl.MinDelay, sl.MaxDelay, sl.Packets, sl.Bytes)
+	}
+	return str
 }
 
 // splitUnit cuts a tc value into its number and its unit.
@@ -87,11 +114,16 @@ func parseTime(v string) (uint32, error) {
 
 // parsePercent reads 1% or 1 into a percentage.
 func parsePercent(v string) (float32, error) {
+	n, err := parsePercent64(v)
+	return float32(n), err
+}
+
+func parsePercent64(v string) (float64, error) {
 	n, err := strconv.ParseFloat(strings.TrimSuffix(strings.TrimSpace(v), "%"), 64)
 	if err != nil || n < 0 || n > 100 {
 		return 0, fmt.Errorf("%q is not a percentage", v)
 	}
-	return float32(n), nil
+	return n, nil
 }
 
 // parseRate reads a tc rate (10mbit, 100kbps, 1gibit) into bytes per second.
@@ -155,12 +187,28 @@ func optional[T any](errs *[]error, field, v string, parse func(string) (T, erro
 	return out
 }
 
-// BuildQdisc builds the root qdisc s describes on the link with index linkIndex.
+// The handles of a shaping at the root: a netem with a distribution has its own, since the kernel keeps
+// a netem's table across a change, never shows it and cannot take it away, so entering or leaving one
+// is a change of handle, which makes the netem again.
+var (
+	shapingHandle  = netlink.MakeHandle(1, 0)
+	tableNetemRoot = netlink.MakeHandle(3, 0)
+)
+
+// BuildQdisc builds the root qdisc s describes on the link with index linkIndex: a tbf, or a netem as
+// the daemon sends it, which carries what the netlink library leaves out.
 func (s *Shaping) BuildQdisc(linkIndex int) (netlink.Qdisc, error) {
-	attrs := netlink.QdiscAttrs{LinkIndex: linkIndex, Handle: netlink.MakeHandle(1, 0), Parent: netlink.HANDLE_ROOT}
+	attrs := netlink.QdiscAttrs{LinkIndex: linkIndex, Handle: shapingHandle, Parent: netlink.HANDLE_ROOT}
 	var errs []error
 	netemOnly := map[string]string{"delay": s.Delay, "jitter": s.Jitter, "delay_correlation": s.DelayCorrelation, "loss": s.Loss,
-		"loss_correlation": s.LossCorrelation, "duplicate": s.Duplicate, "corrupt": s.Corrupt, "reorder": s.Reorder, "reorder_correlation": s.ReorderCorrelation}
+		"loss_correlation": s.LossCorrelation, "duplicate": s.Duplicate, "corrupt": s.Corrupt, "reorder": s.Reorder, "reorder_correlation": s.ReorderCorrelation,
+		"distribution": s.Distribution}
+	if s.Gemodel != nil {
+		netemOnly["gemodel"] = "set"
+	}
+	if s.Slot != nil {
+		netemOnly["slot"] = "set"
+	}
 	switch s.Qdisc {
 	case "", "netem":
 		if s.Burst != "" || s.Latency != "" {
@@ -191,13 +239,34 @@ func (s *Shaping) BuildQdisc(linkIndex int) (netlink.Qdisc, error) {
 		if n.ReorderProb > 0 && n.Latency == 0 {
 			errs = append(errs, errors.New("reordering needs a delay"))
 		}
+		q := &netem{}
+		if s.Distribution != "" {
+			table, err := distributionTable(s.Distribution)
+			if err != nil {
+				errs = append(errs, err)
+			} else if n.Jitter == 0 {
+				errs = append(errs, errors.New("a distribution needs a jitter"))
+			}
+			q.table = table
+			attrs.Handle = tableNetemRoot
+		}
+		if s.Gemodel != nil {
+			if s.Loss != "" || s.LossCorrelation != "" {
+				errs = append(errs, errors.New("gemodel takes the place of loss and loss_correlation"))
+			}
+			q.ge = s.Gemodel.build(&errs)
+		}
+		if s.Slot != nil {
+			q.slot = s.Slot.build(&errs)
+		}
 		if len(errs) > 0 {
 			return nil, errors.Join(errs...)
 		}
-		return netlink.NewNetem(attrs, n), nil
+		q.Netem = netlink.NewNetem(attrs, n)
+		return q, nil
 	case "tbf":
-		for field, v := range netemOnly {
-			if v != "" {
+		for _, field := range slices.Sorted(maps.Keys(netemOnly)) {
+			if netemOnly[field] != "" {
 				errs = append(errs, fmt.Errorf("%s is a netem's", field))
 			}
 		}
@@ -287,8 +356,8 @@ func rootQdisc(l netlink.Link) (netlink.Qdisc, error) {
 // netlink library leaves each of them out when it is zero.
 func staleNetem(cur, want netlink.Qdisc) bool {
 	c, ok := cur.(*netlink.Netem)
-	w, ok2 := want.(*netlink.Netem)
-	if !ok || !ok2 {
+	w := asNetem(want)
+	if !ok || w == nil {
 		return false
 	}
 	return (c.Rate64 > 0 && w.Rate64 == 0) || (c.ReorderProb > 0 && w.ReorderProb == 0) || (c.CorruptProb > 0 && w.CorruptProb == 0) ||
@@ -319,7 +388,7 @@ func setRootShaping(l netlink.Link, s *Shaping) error {
 			return fmt.Errorf("failed to remove %s: %w", cur.Type(), err)
 		}
 	}
-	if err := netlink.QdiscReplace(q); err != nil {
+	if err := replaceQdisc(q); err != nil {
 		return fmt.Errorf("failed to set %s: %w", q.Type(), err)
 	}
 	return nil

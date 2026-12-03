@@ -41,10 +41,12 @@ func HostEndOfSegmenter(name string) string {
 	return hostEndPrefix + strings.TrimPrefix(name, segmenterInPrefix)
 }
 
-// PerPacket says whether s drops, duplicates, reorders or corrupts packets, which netem does per
-// packet only on frames already cut into segments.
+// PerPacket says whether s drops, duplicates, reorders or corrupts packets, or counts them into its
+// slots, which netem does per packet only on frames already cut into segments: it counts a frame as one
+// packet and its whole length against a slot's bytes.
 func (s *Shaping) PerPacket() bool {
-	return s != nil && (s.Loss != "" || s.Duplicate != "" || s.Reorder != "" || s.Corrupt != "")
+	return s != nil && (s.Loss != "" || s.Duplicate != "" || s.Reorder != "" || s.Corrupt != "" || s.Gemodel != nil ||
+		(s.Slot != nil && (s.Slot.Packets > 0 || s.Slot.Bytes > 0)))
 }
 
 // Validate says whether s can be applied, as ShapeHostEnd would find.
