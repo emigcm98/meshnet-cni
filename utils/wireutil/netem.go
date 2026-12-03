@@ -58,7 +58,10 @@ func replaceQdisc(q netlink.Qdisc) error {
 	return netlink.QdiscReplace(q)
 }
 
-// replace sends n as tc qdisc replace does, in the network namespace of the caller.
+// replace sends n as tc qdisc replace does, in the network namespace of the caller. It and options are
+// adapted from the netlink library's qdiscModify and qdiscPayload (github.com/vishvananda/netlink,
+// qdisc_linux.go at 574e8aea312c, Apache License 2.0), changed to add what the library leaves out; see
+// NOTICE.
 func (n *netem) replace() error {
 	req := nl.NewNetlinkRequest(unix.RTM_NEWQDISC, unix.NLM_F_CREATE|unix.NLM_F_REPLACE|unix.NLM_F_ACK)
 	base := n.Attrs()
