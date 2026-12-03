@@ -28,7 +28,7 @@ spec:
             privileged: true
           # The release these manifests belong to, set by each release commit, so the base at a tag
           # deploys that tag's image.
-          image: ghcr.io/emigcm98/meshnet:v1.0.0
+          image: ghcr.io/emigcm98/meshnet:v1.1.0
           imagePullPolicy: IfNotPresent
           command: ["./entrypoint.sh"]
           ports:

@@ -1,0 +1,34 @@
+{
+  "title": "KubeNDT Meshnet: a fork of the meshnet CNI",
+  "description": "KubeNDT Meshnet is the CNI plugin that wires the links of KubeNDT's network topologies in Kubernetes: point-to-point links between pods, a veth pair within a node and a VXLAN tunnel between nodes, and uplinks to external networks through macvlan. A fork of the archived networkop/meshnet-cni with parts ported from the meshnet tree of OpenConfig KNE, it rewires links when pods move, declares each interface's addresses, MAC, MTU and offloads, shapes each direction of a link with netem and a line rate, and publishes the state of every link. The original and the fork's own changes are under the BSD 3-Clause License; the parts from KNE and from the netlink library, and the original's files with a Google header, are under the Apache License 2.0, as NOTICE says.",
+  "upload_type": "software",
+  "access_right": "open",
+  "license": "BSD-3-Clause",
+  "creators": [
+    {
+      "name": "García de la Calera Molina, Emilio",
+      "orcid": "0000-0002-6644-6641"
+    }
+  ],
+  "related_identifiers": [
+    {
+      "identifier": "https://github.com/networkop/meshnet-cni",
+      "relation": "isDerivedFrom",
+      "resource_type": "software"
+    },
+    {
+      "identifier": "https://github.com/openconfig/kne",
+      "relation": "isDerivedFrom",
+      "resource_type": "software"
+    }
+  ],
+  "keywords": [
+    "Kubernetes",
+    "CNI",
+    "network emulation",
+    "network digital twin",
+    "VXLAN",
+    "netem",
+    "KubeNDT"
+  ]
+}

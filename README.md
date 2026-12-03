@@ -1,8 +1,8 @@
-# meshnet CNI
+# KubeNDT Meshnet
 
-**meshnet** is a Kubernetes CNI plugin that wires point-to-point links between pods from a topology stored in the cluster. Two pods on the same node get a veth pair, two pods on different nodes get a VXLAN tunnel, and a pod can be attached to an external device through a macvlan interface. Every pod keeps its first interface from the cluster's primary CNI; meshnet chains itself after it and only adds interfaces to pods that have a `Topology` resource.
+**KubeNDT Meshnet** is the CNI plugin that wires the links of [KubeNDT](https://github.com/emigcm98/kubendt)'s network topologies in Kubernetes: point-to-point links between pods, a veth pair within a node and a VXLAN tunnel between nodes, and uplinks to external networks through macvlan. Every pod keeps its first interface from the cluster's primary CNI; meshnet chains itself after it and only adds interfaces to pods that have a `Topology` resource.
 
-This is the fork that [KubeNDT](https://github.com/emigcm98/kubendt) runs. It descends from the archived [networkop/meshnet-cni](https://github.com/networkop/meshnet-cni) (BSD 3-Clause, Michael Kashin) and takes pieces from the fork maintained inside [openconfig/kne](https://github.com/openconfig/kne/tree/main/third_party/meshnet) (Apache 2.0), each attributed in the commit that brings it. The CNI binary, the NetworkAttachmentDefinition and the CRD keep their original names, so topologies written for the original line work unchanged.
+It is a fork of the archived [networkop/meshnet-cni](https://github.com/networkop/meshnet-cni) (BSD 3-Clause, Michael Kashin), with pieces ported from the fork inside [openconfig/kne](https://github.com/openconfig/kne/tree/main/third_party/meshnet) (Apache 2.0), each attributed in its file and in `NOTICE`. On top of the original it rewires a link when a pod moves to another node, keeps a neighbour's interfaces while a pod is away, declares each interface's addresses, MAC, MTU, queue length and offloads, shapes each direction of a link with netem and a line rate, and publishes the state of every link in its `Topology`, as events and as metrics. The CNI binary, the NetworkAttachmentDefinition and the CRD keep their original names, so topologies written for the original work unchanged.
 
 ## How it works
 
@@ -64,7 +64,7 @@ Each change of a link is an event on its Topology: `Wired` (a link made, made ag
 The manifests create the `meshnet` namespace, the CRD, the RBAC, the ConfigMap of each node's vxlan MTU and a DaemonSet that runs `meshnetd` on every node and drops the `meshnet` binary and its CNI configuration there. The base names the image of its release, set by each release commit, so `manifests/base?ref=vX.Y.Z` deploys that version as it is, the CRD included:
 
 ```sh
-kubectl apply -k "github.com/emigcm98/meshnet-cni/manifests/base?ref=v1.0.0"
+kubectl apply -k "github.com/emigcm98/meshnet-cni/manifests/base?ref=v1.1.0"
 ```
 
 To try a commit between releases, apply it and set the image to its `sha-<commit>` (kustomize takes the full commit hash in `ref`):
@@ -101,4 +101,4 @@ The gRPC code under `daemon/proto` is generated and committed; `make proto` rege
 
 ## License
 
-BSD 3-Clause, see `LICENSE`, with parts under the Apache License 2.0, see `LICENSE-APACHE`: those ported from OpenConfig KNE and the netem request adapted from the netlink library; `NOTICE` says which.
+The original is copyright (c) 2018 Michael Kashin and the fork's changes copyright (c) 2026 Emilio García de la Calera Molina, both under the BSD 3-Clause License in `LICENSE`. The parts ported from OpenConfig KNE and the netem request adapted from the netlink library are under the Apache License 2.0 in `LICENSE-APACHE`; `NOTICE` says which.

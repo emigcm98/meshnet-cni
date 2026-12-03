@@ -4,10 +4,15 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-03
+
+A line rate and three more netem options for each direction of a link, the daemon reached over a unix socket instead of a TCP port, and the citation files for a DOI.
+
 ### Added
 
 - `line_rate` on a link end, the speed of its cable for the traffic it sends, with tc's units: a tbf at the root of the peer's node end with the `shaping` as its child, so the lower rate wins and either one changes without the other; without a shaping its queue holds 100 ms of the rate and at least 16 frames. The receiving end's row says it carries it in `peer_line_rate`, an uplink's in its `line_rate`, and an invalid one keeps the last valid one; the CRD is applied again with the image, or both fields are pruned. A node end without a line rate keeps its tree as it was.
 - Three netem options in a link end's `shaping`, with the names of KubeNDT's `tcparams`: `distribution` of the jitter (`normal`, `pareto`, `paretonormal`, with iproute2's tables made in the daemon), `gemodel`, a Gilbert-Elliott loss with tc's defaults, and `slot`, packets let out in bursts, capped by `packets` and `bytes`. `peer_shaping` and an uplink's `shaping` echo them, an invalid one keeps the last valid one, and a `gemodel` or a capped `slot` gets the segmenting hop; the CRD is applied again with the image, or the three are pruned. The daemon now sends every netem itself, as the netlink library did plus the three, so a `slot` or a `gemodel` taken off goes in place; a netem that enters or leaves a distribution is made again, since the kernel keeps its table across a change and cannot take it away. A shaping without them keeps its digest, so nothing is applied again on upgrade.
+- `CITATION.cff` and `.zenodo.json`, so GitHub offers a citation of the fork and Zenodo archives each release under a DOI.
 
 ### Changed
 
@@ -72,5 +77,6 @@ The first release of the fork, the CNI that KubeNDT 1.15.0 adopts.
 - The gRPC wires (`daemon/grpcwire`, their CRD, overlays, RPCs and docs, and `INTER_NODE_LINK_TYPE`): a userspace datapath measured at 20 Mbit/s and 13 ms where VXLAN gives 10 Gbit/s and 0.23 ms. Without libpcap `meshnetd` is a static binary and the image runs on busybox.
 - The `Skip`, `SkipReverse` and `IsSkipped` RPCs, the `Remote` service with its `Update` and `daemon/vxlan`, which nothing calls since each daemon wires its own node's pods.
 
-[Unreleased]: https://github.com/emigcm98/meshnet-cni/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/emigcm98/meshnet-cni/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/emigcm98/meshnet-cni/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/emigcm98/meshnet-cni/compare/d7c306c...v1.0.0

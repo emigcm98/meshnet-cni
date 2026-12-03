@@ -1,0 +1,35 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+title: "KubeNDT Meshnet: a fork of the meshnet CNI"
+abstract: "KubeNDT Meshnet is the CNI plugin that wires the links of KubeNDT's network topologies in Kubernetes: point-to-point links between pods, a veth pair within a node and a VXLAN tunnel between nodes, and uplinks to external networks through macvlan. A fork of the archived networkop/meshnet-cni with parts ported from the meshnet tree of OpenConfig KNE, it rewires links when pods move, declares each interface's addresses, MAC, MTU and offloads, shapes each direction of a link with netem and a line rate, and publishes the state of every link. The original and the fork's own changes are under the BSD 3-Clause License; the parts from KNE and from the netlink library, and the original's files with a Google header, are under the Apache License 2.0, as NOTICE says."
+type: software
+authors:
+  - family-names: "García de la Calera Molina"
+    given-names: "Emilio"
+    orcid: "https://orcid.org/0000-0002-6644-6641"
+version: "1.1.0"
+date-released: "2026-12-03"
+license: BSD-3-Clause
+repository-code: "https://github.com/emigcm98/meshnet-cni"
+keywords:
+  - Kubernetes
+  - CNI
+  - network emulation
+  - network digital twin
+  - VXLAN
+  - netem
+  - KubeNDT
+references:
+  - type: software
+    title: "meshnet-cni"
+    authors:
+      - family-names: "Kashin"
+        given-names: "Michael"
+    repository-code: "https://github.com/networkop/meshnet-cni"
+    license: BSD-3-Clause
+  - type: software
+    title: "KNE: Kubernetes Network Emulation"
+    authors:
+      - name: "Google LLC"
+    repository-code: "https://github.com/openconfig/kne"
+    license: Apache-2.0
